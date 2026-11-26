@@ -1,0 +1,24 @@
+<ui:UXML xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements" noNamespaceSchemaLocation="../../../../UIElementsSchema/UIElements.xsd" editor-extension-mode="False">
+    <Style src="project://database/Assets/_Game/Login/UI/LoginScreen.uss?fileID=7433441132597879392&amp;guid=20146e89b676c144ab50ea06c9facc2e&amp;type=3#LoginScreen"/>
+    <ui:VisualElement name="root" class="root" style="flex-grow: 1;">
+        <ui:VisualElement name="card" class="card">
+            <ui:Label text="SG02" name="title" class="title"/>
+            <ui:VisualElement name="login-panel">
+                <ui:TextField label="Username" placeholder-text="Username or email" name="login-username" class="input"/>
+                <ui:TextField label="Password" placeholder-text="Password" name="login-password" password="true" class="input"/>
+                <ui:Button text="Login" name="login-button" class="main-button"/>
+                <ui:Button text="No account? Register" name="go-register" class="link-button"/>
+            </ui:VisualElement>
+            <ui:VisualElement name="register-panel" style="display: none;">
+                <ui:TextField label="Email" placeholder-text="you@example.com" name="reg-email" class="input"/>
+                <ui:TextField label="Username" placeholder-text="Username" name="reg-username" class="input"/>
+                <ui:TextField label="Password" placeholder-text="Password" name="reg-password" password="true" class="input"/>
+                <ui:Button text="Register" name="register-button" class="main-button"/>
+                <ui:Button text="Have an account? Login" name="go-login" class="link-button"/>
+            </ui:VisualElement>
+            <ui:Label text="------ or ------" name="or-label" class="or"/>
+            <ui:Button text="Continue with Google" name="google-button" class="google-button"/>
+            <ui:Label name="message" class="message"/>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

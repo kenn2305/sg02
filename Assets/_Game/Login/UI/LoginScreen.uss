@@ -1,0 +1,19 @@
+.root   { flex-grow: 1; align-items: center; justify-content: center; background-color: #101422; }
+.card   { width: 90%; max-width: 420px; padding: 28px; border-radius: 14px; background-color: #1C2236; }
+.title  { font-size: 36px; -unity-font-style: bold; -unity-text-align: middle-center; color: white; margin-bottom: 20px; }
+
+.input  { margin-bottom: 12px; }
+.input > .unity-label { color: #B4BCD4; min-width: 90px; }
+.input > .unity-text-field__input { height: 40px; font-size: 16px; border-radius: 6px; }
+
+.main-button   { height: 44px; margin: 6px 0; font-size: 17px; -unity-font-style: bold;
+                 border-width: 0; border-radius: 8px; background-color: #5874FF; color: white; }
+.link-button   { margin-top: 6px; border-width: 0; background-color: rgba(0,0,0,0); color: #9AB0FF; }
+.google-button { height: 44px; font-size: 16px; -unity-font-style: bold; border-width: 0;
+                 border-radius: 8px; background-color: white; color: #282C38; }
+
+.or      { -unity-text-align: middle-center; color: #7882A0; margin: 14px 0; }
+.message { margin-top: 12px; white-space: normal; -unity-text-align: middle-center; color: #FF8287; }
+
+.main-button:hover   { background-color: #6E88FF; }
+.google-button:hover { background-color: #E8ECF5; }
