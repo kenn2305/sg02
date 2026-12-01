@@ -93,7 +93,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SaiGame.Services.LuaScriptManager
   battleStartScriptName: battle_start
-  customScriptName: 
+  customScriptName: reel_set_level
   battleEndScriptName: battle_end
   scriptFiles: []
 --- !u!1 &4330135680898373133

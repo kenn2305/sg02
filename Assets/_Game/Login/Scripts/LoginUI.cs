@@ -6,7 +6,7 @@ using UnityEngine.UIElements;
 [RequireComponent(typeof(UIDocument))]
 public class LoginUI : MonoBehaviour
 {
-    [SerializeField] private string gameScene = "GameScene";
+    [SerializeField] private string gameScene = "Prototype";
 
     private VisualElement loginPanel, registerPanel;
     private TextField loginUsername, loginPassword, regEmail, regUsername, regPassword;
