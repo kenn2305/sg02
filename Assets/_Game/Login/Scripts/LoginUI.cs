@@ -44,6 +44,25 @@ public class LoginUI : MonoBehaviour
         root.Q<Button>("go-login").clicked += () => ShowRegister(false);
     }
 
+    //Resume the saved session: log in once, skip the form next time
+    private System.Collections.IEnumerator Start()
+    {
+        yield return null; // let SaiAuth load the saved tokens first
+
+        if (string.IsNullOrEmpty(Auth.RefreshToken) || !Auth.HasValidRefreshToken) yield break;
+
+        SetBusy("Đang đăng nhập lại...");
+        Auth.RefreshAuthToken(
+            _ => Auth.GetMyProfile(user => OnLogginIn(), ResumeFailed),
+            ResumeFailed);
+    }
+
+    private void ResumeFailed(string error)
+    {
+        ShowError(error);
+        message.text = "Không khôi phục được phiên, vui lòng đăng nhập lại.";
+    }
+
     private void ShowRegister(bool show)
     {
         registerPanel.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;

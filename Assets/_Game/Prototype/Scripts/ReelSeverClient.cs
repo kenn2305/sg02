@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using Newtonsoft.Json.Linq;
 using SaiGame.Services;
 using UnityEngine;
@@ -14,6 +15,14 @@ public class ReelServerClient : MonoBehaviour
     [SerializeField] string setLevelScript = "reel_set_level";
     [Tooltip("Print server responses to the Console")]
     [SerializeField] bool logResponses = true;
+
+    [Header("Offline prototype")]
+    [Tooltip("Editor and development builds only: when nobody is logged in, use a local fake server so the Prototype scene can be played directly")]
+    [SerializeField] bool offlineWithoutLogin = true;
+
+    public bool Offline => local != null;
+    LocalReelServer local;
+    static bool LoggedIn => SaiServer.Instance != null && SaiServer.Instance.IsAuthenticated;
 
     public string SessionId { get; private set; }
     public long Level { get; private set; }
@@ -33,10 +42,15 @@ public class ReelServerClient : MonoBehaviour
 
     void Start()
     {
-        if (SaiServer.Instance == null || !SaiServer.Instance.IsAuthenticated)
+        if (!LoggedIn)
         {
-            Debug.LogError("Not logged in: run the game from the Login scene");
-            return;
+            if (!offlineWithoutLogin || !(Application.isEditor || Debug.isDebugBuild))
+            {
+                Debug.LogError("Not logged in: run the game from the Login scene");
+                return;
+            }
+            local = new LocalReelServer();
+            Debug.Log("[reel] Offline prototype mode: nothing is sent to the server");
         }
 
         StartLevel();
@@ -105,7 +119,22 @@ public class ReelServerClient : MonoBehaviour
         return true;
     }
 
-    void ClearDone() => Done = null;
+    JObject RunLocal(string script, JObject p)
+    {
+        if (script == stopScript) return local.Stop((long)p["reel"], (double)p["elapsed"]);
+        if (script == setLevelScript) return local.SetLevel((long)p["level"]);
+        return local.Start();
+    }
+
+    // answers a moment later, like the real server
+    IEnumerator Answer(string script, JObject payload, Action<JObject> ok, Action<string> fail)
+    {
+        yield return new WaitForSecondsRealtime(0.15f);
+        var output = RunLocal(script, payload);
+        if (logResponses) Debug.Log($"[offline {script}] {output.ToString(Newtonsoft.Json.Formatting.None)}");
+        if (output["error"] != null) fail?.Invoke((string)output["error"]);
+        else ok(output);
+    }
 
     void Apply(JObject o)
     {
@@ -116,7 +145,13 @@ public class ReelServerClient : MonoBehaviour
 
     void Run(string script, JObject payload, Action<JObject> ok, Action<string> fail = null)
     {
-        if (SaiServer.Instance == null || !SaiServer.Instance.IsAuthenticated)
+        if (local != null)
+        {
+            StartCoroutine(Answer(script, payload, ok, fail));
+            return;
+        }
+
+        if (!LoggedIn)
         {
             Debug.LogError($"[{script}] Not logged in");
             fail?.Invoke("Not logged in");

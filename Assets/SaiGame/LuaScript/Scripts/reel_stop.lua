@@ -34,6 +34,11 @@ if type(state.correct) ~= "number" then state.correct = 0 end
 if reel < 0 or reel >= state.reel_count then output.error = "Invalid reel"; return end
 if state.done[key(reel)] then output.error = "This reel is already correct"; return end
 
+-- reels are solved in order: only the first unsolved one may be stopped
+local next_reel = 0
+while state.done[key(next_reel)] do next_reel = next_reel + 1 end
+if reel ~= next_reel then output.error = "Solve the earlier reels first"; return end
+
 local server_el = ctx.timestamp - state.last_stop
 if el < 0 or math.abs(el - server_el) > TOLERANCE then
     el = server_el

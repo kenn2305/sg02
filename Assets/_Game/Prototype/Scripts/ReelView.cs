@@ -42,12 +42,12 @@ public class ReelView
     public void Hide() => root.gameObject.SetActive(false);
 
     public void Show(double offset, int phase, Vector3 pos, float yaw, float scale,
-                     float bright, float alpha, Quaternion baseRot, Color bg)
+                     float bright, float alpha, Quaternion baseRot, Color bg, ReelPose pose)
     {
         root.gameObject.SetActive(true);
-        root.localPosition = pos;
-        root.localRotation = Quaternion.Euler(0, yaw, 0) * baseRot;
-        root.localScale = Vector3.one * scale;
+        root.localPosition = pos + pose.move * scale;
+        root.localRotation = Quaternion.Euler(pose.euler) * Quaternion.Euler(0, yaw, 0) * baseRot;
+        root.localScale = pose.squash * scale;
 
         double om = (offset + phase) % 8;
         if (om < 0) om += 8;
@@ -63,6 +63,7 @@ public class ReelView
         foreach (var p in parts)
         {
             var c = Color.Lerp(bg, p.c, bright);
+            c = Color.Lerp(c, c * pose.tint, pose.tintAmount);
             c.a = alpha;
             p.r.GetPropertyBlock(mpb, p.i);
             mpb.SetColor(p.id, c);

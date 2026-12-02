@@ -10,6 +10,8 @@ public class ReelState
     public float speed;
     public int phase;
     public int result = -1;
+    public float resultAt = -100f, respinAt = -100f;
+    public bool justLanded;
 
     double from, to;
     float t0, dur;
@@ -30,7 +32,12 @@ public class ReelState
             case Mode.Landing:
                 float t = Mathf.Clamp01((Time.time - t0) / dur);
                 offset = from + (to - from) * (1 - Mathf.Pow(1 - t, 3));
-                if (t >= 1f) mode = landCorrect ? Mode.Correct : Mode.Wrong;
+                if (t >= 1f)
+                {
+                    mode = landCorrect ? Mode.Correct : Mode.Wrong;
+                    resultAt = Time.time;
+                    justLanded = true;
+                }
                 break;
         }
     }
@@ -55,7 +62,12 @@ public class ReelState
         mode = Mode.Landing;
     }
 
-    public void Respin() { if (mode == Mode.Wrong) mode = Mode.Spin; }
+    public void Respin()
+    {
+        if (mode != Mode.Wrong) return;
+        mode = Mode.Spin;
+        respinAt = Time.time;
+    }
 
     public void SetDone(int symbol)
     {

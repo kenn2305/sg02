@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -29,7 +30,7 @@ public class ReelCarousel : MonoBehaviour
     [SerializeField] float spinSpeed = 10f;
     [Tooltip("Remaining speed while waiting for the server result")]
     [SerializeField] float slowSpeed = 3f;
-    [Tooltip("Seconds to wait after the last reel lands before showing the Level Cleared panel")]
+    [Tooltip("Seconds to wait after the last reel lands before zooming into the target board")]
     [SerializeField] float levelDelay = 0.5f;
     [Tooltip("Shortest time (seconds) the Loading screen stays up, so it never just flickers")]
     [SerializeField] float minLoadingTime = 0.6f;
@@ -45,10 +46,30 @@ public class ReelCarousel : MonoBehaviour
     [SerializeField, Range(0.5f, 1f)] float sideScale = 0.85f;
 
     [Header("Input")]
-    [Tooltip("Pointer movement (pixels) before a press becomes a drag instead of a click")]
-    [SerializeField] float dragThreshold = 12f;
     [Tooltip("Longest slide (in slots) when jumping far away")]
     [SerializeField] float maxJumpSlide = 3f;
+
+    [Header("Sign Buttons")]
+    [Tooltip("PREV, STOP, REROLL and NEXT signs in the scene")]
+    [SerializeField] SignButton[] signs;
+
+    [Header("Target Board")]
+    [Tooltip("Board that shows the target, level and box number")]
+    [SerializeField] TargetBoard board;
+
+    [Header("Jump Pad")]
+    [Tooltip("Keypad opened by the JUMP sign")]
+    [SerializeField] JumpPad pad;
+
+    [Header("Box Numbers")]
+    [Tooltip("Height of the number under each box")]
+    [SerializeField] float numberSize = 0.4f;
+    [Tooltip("How far below the middle of a box the number sits")]
+    [SerializeField] float numberDrop = 1.55f;
+
+    [Header("Cheat")]
+    [Tooltip("Editor and development builds only: type SAIGAME to clear the level")]
+    [SerializeField] bool cheats = true;
 
     [Header("Test Panel")]
     [Tooltip("Show the Go to reel / Set level panel")]
@@ -60,18 +81,24 @@ public class ReelCarousel : MonoBehaviour
     static readonly string[] Names = { "Many Eyes", "Stitched Bear", "Fang Bunny", "Evil Sun", "Spider", "Crying Ghost", "Broken Heart", "Slashed Smile" };
 
     ReelView[] pool;
+    ToyBurst burst;
+    ToyNumber[] numbers;
+    // boxes are solved in order: only the first unsolved one can be stopped
+    readonly HashSet<long> solved = new();
+    long frontier, lastSolved = -1;
+    int cheatIndex;
+    static readonly Key[] CheatWord = { Key.S, Key.A, Key.I, Key.G, Key.A, Key.M, Key.E };
+    float movedAt = -100f;
+    int moveDir;
     readonly Dictionary<long, ReelState> reels = new();
     long view, pending = -1;
-    float viewOffset, dragCells;
-    bool pressing, dragging;
-    Vector2 pressPos;
-    double pressTime;
+    float viewOffset;
     Camera cam;
     Quaternion baseRot;
-    InputAction press, key, left, right;
+    InputAction click, key, left, right;
     string reelInput = "", levelInput = "";
     long clearedLevel;
-    bool clearedShown;
+    bool changingLevel, levelReady;
     GUIStyle titleStyle, textStyle, buttonStyle;
 
     long levelNumber, levelCount;
@@ -80,7 +107,8 @@ public class ReelCarousel : MonoBehaviour
     float loadingUntil;
 
     bool Loading => waitingStart || Time.unscaledTime < loadingUntil;
-    bool Blocked => clearedLevel > 0 || Loading;
+    bool PadOpen => pad != null && pad.IsOpen;
+    bool Blocked => clearedLevel > 0 || changingLevel || Loading || PadOpen;
 
     long Count => levelCount;
     static bool Typing => GUIUtility.keyboardControl != 0;
@@ -92,29 +120,32 @@ public class ReelCarousel : MonoBehaviour
         baseRot = Quaternion.Euler(rotationFix);
         pool = new ReelView[Half * 2 + 1];
         for (int k = 0; k < pool.Length; k++) pool[k] = new ReelView(reelPrefab, transform, cam, baseRot);
+        burst = new GameObject("ToyBurst").AddComponent<ToyBurst>();
+        burst.Init(reelPrefab.GetComponentInChildren<Renderer>().sharedMaterial);
+        board.Init(reelPrefab, cam, baseRot, background);
+        numbers = new ToyNumber[pool.Length];
+        for (int k = 0; k < numbers.Length; k++) numbers[k] = new ToyNumber("BoxLabel", board.DigitSheet, transform, numberSize, 2.2f);
+        if (pad != null) pad.Init(cam, board.DigitSheet, TryJump);
 
-        press = new InputAction(type: InputActionType.Button, binding: "<Pointer>/press");
-        press.performed += OnPointerDown;
-        press.canceled += OnPointerUp;
+        click = new InputAction(type: InputActionType.Button, binding: "<Pointer>/press");
+        click.performed += OnClick;
         key = new InputAction(binding: "<Keyboard>/space");
         key.AddBinding("<Keyboard>/enter");
         key.performed += c =>
         {
-            if (Typing) return;
-            if (clearedShown) NextLevel();
-            else if (!Blocked) Tap(ReelServerClient.FromInputTime(c.time));
+            if (!Typing && !Blocked) Tap(ReelServerClient.FromInputTime(c.time));
         };
         left = new InputAction(binding: "<Keyboard>/leftArrow");
         right = new InputAction(binding: "<Keyboard>/rightArrow");
-        left.performed += _ => { if (!Typing && !Blocked) Move(-1); };
-        right.performed += _ => { if (!Typing && !Blocked) Move(1); };
-        press.Enable(); key.Enable(); left.Enable(); right.Enable();
+        left.performed += c => { if (!Typing) Activate(SignButton.Action.Prev, 0); };
+        right.performed += c => { if (!Typing) Activate(SignButton.Action.Next, 0); };
+        click.Enable(); key.Enable(); left.Enable(); right.Enable();
 
         client.OnStarted += BuildLevel;
         client.OnStopResult += OnResult;
     }
 
-    void OnDestroy() { press?.Dispose(); key?.Dispose(); left?.Dispose(); right?.Dispose(); }
+    void OnDestroy() { click?.Dispose(); key?.Dispose(); left?.Dispose(); right?.Dispose(); }
 
     void BuildLevel()
     {
@@ -122,33 +153,75 @@ public class ReelCarousel : MonoBehaviour
         levelCount = client.ReelCount;
         levelTarget = client.Target;
         reels.Clear();
-        view = 0;
+        burst.Clear();
+        movedAt = -100f;
+        ReadSolved();
+        view = Math.Clamp(frontier, 0, Math.Max(0, Count - 1));
+        if (pad != null) pad.Close();
         pending = -1;
         viewOffset = 0;
-        dragCells = 0;
         clearedLevel = 0;
-        clearedShown = false;
-        CancelInvoke(nameof(ShowCleared));
+        clearScheduled = false;
+        levelReady = true;
         waitingStart = false;
         loadingUntil = Mathf.Max(loadingUntil, Time.unscaledTime);
     }
 
-    void ShowCleared() => clearedShown = clearedLevel > 0;
-
-    void NextLevel()
+    // the boxes the server already counts as solved
+    void ReadSolved()
     {
-        if (!clearedShown) return;
-        if (!client.ContinueToNextLevel()) return;
-        BeginLoading();
+        solved.Clear();
+        frontier = 0;
+        lastSolved = -1;
+        if (client.Done == null) return;
+        foreach (var entry in client.Done.Properties())
+            if (long.TryParse(entry.Name, out long i)) MarkSolved(i);
+    }
+
+    void MarkSolved(long i)
+    {
+        solved.Add(i);
+        lastSolved = Math.Max(lastSolved, i);
+        while (solved.Contains(frontier)) frontier++;
+    }
+
+    // zoom into the board, fetch the next level while the drum spins, reveal the new target
+    IEnumerator ChangeLevel(Func<bool> request, float delay)
+    {
+        changingLevel = true;
+        if (pad != null) pad.Close();
+        yield return new WaitForSeconds(delay);
+        yield return board.ZoomIn();
+
+        board.StartSpin();
+        levelReady = false;
+        float since = Time.time;
+        bool asked = request();
+        while (asked && !levelReady && client.Waiting) yield return null;
+
+        if (!levelReady)
+        {
+            // server unreachable: fall back to the loading screen with its Retry button
+            board.CancelSpin();
+            yield return board.ZoomOut();
+            clearedLevel = 0;
+            changingLevel = false;
+            BeginLoading();
+            yield break;
+        }
+
+        while (Time.time - since < 1f) yield return null;
+        yield return board.SpinTo(levelTarget);
+        burst.Play(board.WindowPosition);
+        yield return new WaitForSeconds(1.2f);
+        yield return board.ZoomOut();
+        changingLevel = false;
     }
 
     void BeginLoading()
     {
-        clearedShown = false;
         waitingStart = true;
         loadingUntil = Time.unscaledTime + minLoadingTime;
-        pressing = dragging = false;
-        dragCells = 0;
     }
 
     ReelState Get(long i)
@@ -171,71 +244,128 @@ public class ReelCarousel : MonoBehaviour
         long target = d > 0 && view > long.MaxValue - d ? long.MaxValue : view + d;
         view = Math.Clamp(target, 0, Count - 1);
         viewOffset = Mathf.Clamp(viewOffset - (view - old), -maxJumpSlide, maxJumpSlide);
+        if (view != old)
+        {
+            movedAt = Time.time;
+            moveDir = view > old ? 1 : -1;
+        }
     }
 
     void JumpTo(long reelNumber) => Move(reelNumber - 1 - view);
 
-    bool OverPanel(Vector2 screen) =>
-        showPanel && panelRect.Contains(new Vector2(screen.x, Screen.height - screen.y));
+    bool TryJump(long boxNumber)
+    {
+        if (boxNumber < 1 || boxNumber > Count) return false;
+        JumpTo(boxNumber);
+        return true;
+    }
 
-    void OnPointerDown(InputAction.CallbackContext c)
+    bool OverPanel(Vector2 screen) =>
+        showPanel && !PadOpen && panelRect.Contains(new Vector2(screen.x, Screen.height - screen.y));
+
+    SignButton SignAt(Vector2 screen)
+    {
+        if (OverPanel(screen) || !Physics.Raycast(cam.ScreenPointToRay(screen), out var hit)) return null;
+        return hit.collider.GetComponentInParent<SignButton>();
+    }
+
+    void OnClick(InputAction.CallbackContext c)
     {
         if (Pointer.current == null) return;
-        var p = Pointer.current.position.ReadValue();
-        if (Blocked || OverPanel(p)) return;
-        pressing = true;
-        dragging = false;
-        pressPos = p;
-        pressTime = ReelServerClient.FromInputTime(c.time);
-        dragCells = 0;
+        if (PadOpen) { pad.Click(Pointer.current.position.ReadValue()); return; }
+        if (Blocked) return;
+        var sign = SignAt(Pointer.current.position.ReadValue());
+        if (sign != null) Activate(sign.Kind, ReelServerClient.FromInputTime(c.time));
     }
 
-    void OnPointerUp(InputAction.CallbackContext c)
-    {
-        if (!pressing) return;
-        pressing = false;
-        if (!dragging) { Tap(pressTime); return; }
-        float d = dragCells;
-        viewOffset -= d;
-        dragCells = 0;
-        dragging = false;
-        Move(-(long)Mathf.Round(d));
-    }
-
-    float PixelsPerCell()
-    {
-        float a = cam.WorldToScreenPoint(transform.position).x;
-        float b = cam.WorldToScreenPoint(transform.position + Vector3.right * spacing).x;
-        return Mathf.Max(1f, Mathf.Abs(b - a));
-    }
-
-    void UpdateDrag()
-    {
-        if (!pressing || Pointer.current == null) return;
-        float dx = Pointer.current.position.ReadValue().x - pressPos.x;
-        if (!dragging && Mathf.Abs(dx) > dragThreshold) dragging = true;
-        if (!dragging) return;
-        float raw = dx / PixelsPerCell();
-        float minDrag = (float)(view - (Count - 1)) + viewOffset - 0.4f;
-        float maxDrag = view + viewOffset + 0.4f;
-        dragCells = Mathf.Clamp(raw, minDrag, maxDrag);
-    }
-
+    // Space / Enter: reroll a wrong box, otherwise stop it
     void Tap(double t)
     {
         if (Count <= 0) return;
-        var r = Get(view);
-        if (r.mode == ReelState.Mode.Wrong) { r.Respin(); return; }
-        if (r.mode != ReelState.Mode.Spin) return;
+        bool wrong = Get(view).mode == ReelState.Mode.Wrong;
+        Activate(wrong ? SignButton.Action.Reroll : SignButton.Action.Stop, t);
+    }
+
+    bool CanUse(SignButton.Action action)
+    {
+        if (Blocked || Count <= 0) return false;
+        switch (action)
+        {
+            case SignButton.Action.Prev: return view > 0;
+            case SignButton.Action.Next: return view < Count - 1;
+            case SignButton.Action.Stop: return !client.Waiting && view == frontier && Get(view).mode == ReelState.Mode.Spin;
+            case SignButton.Action.Jump: return pad != null;
+            default: return Get(view).mode == ReelState.Mode.Wrong;
+        }
+    }
+
+    // pressTime is only used by Stop
+    void Activate(SignButton.Action action, double pressTime)
+    {
+        bool ok = CanUse(action);
+        if (signs != null)
+            foreach (var s in signs)
+                if (s != null && s.Kind == action) { if (ok) s.Press(); else s.Deny(); }
+        if (!ok)
+        {
+            // a later box can only be looked at: point at the one to solve first
+            if (action == SignButton.Action.Stop && !Blocked && view > frontier) board.ShowHint(frontier + 1);
+            return;
+        }
+
+        switch (action)
+        {
+            case SignButton.Action.Prev: Move(-1); break;
+            case SignButton.Action.Next: Move(1); break;
+            case SignButton.Action.Stop: TryStop(pressTime); break;
+            case SignButton.Action.Jump: pad.Open(Count, lastSolved); break;
+            default: Get(view).Respin(); break;
+        }
+    }
+
+    void TryStop(double t)
+    {
         if (!client.StopReel(view, t)) return;
-        r.BeginStop();
+        Get(view).BeginStop();
         pending = view;
+    }
+
+    void UpdateSigns()
+    {
+        if (signs == null) return;
+        SignButton under = null;
+        var pointer = Pointer.current;
+        // a touch screen has no hover: only react while a finger is down
+        if (pointer != null && !Blocked && (!(pointer is Touchscreen) || pointer.press.isPressed))
+            under = SignAt(pointer.position.ReadValue());
+        foreach (var s in signs)
+        {
+            if (s == null) continue;
+            s.SetUsable(CanUse(s.Kind));
+            s.SetHovered(s == under);
+        }
+    }
+
+    void CheckLandings()
+    {
+        foreach (var pair in reels)
+        {
+            var r = pair.Value;
+            if (!r.justLanded) continue;
+            r.justLanded = false;
+            if (r.mode == ReelState.Mode.Correct && pair.Key == view && !Loading)
+                burst.Play(transform.TransformPoint(new Vector3(0f, 0.2f, -1.7f)));
+        }
     }
 
     void OnResult(JObject o)
     {
         long landed = pending;
-        if (pending >= 0) Get(pending).Land((int)o["symbol"], (bool)o["correct"]);
+        if (pending >= 0)
+        {
+            Get(pending).Land((int)o["symbol"], (bool)o["correct"]);
+            if ((bool)o["correct"]) MarkSolved(pending);
+        }
         pending = -1;
         if ((bool)o["level_clear"])
         {
@@ -250,31 +380,63 @@ public class ReelCarousel : MonoBehaviour
 
     void WatchLevelClear()
     {
-        if (clearedLevel <= 0 || clearScheduled || clearedShown) return;
+        if (clearedLevel <= 0 || clearScheduled || changingLevel) return;
         bool landed = lastReel < 0 || !reels.TryGetValue(lastReel, out var r) || r.mode == ReelState.Mode.Correct;
         if (!landed) return;
         clearScheduled = true;
-        Invoke(nameof(ShowCleared), levelDelay);
+        StartCoroutine(ChangeLevel(client.ContinueToNextLevel, levelDelay));
+    }
+
+    // reads physical keys, so an input method editor cannot swallow the word
+    void ReadCheat()
+    {
+        if (!cheats || Typing || !(Application.isEditor || Debug.isDebugBuild)) return;
+        var keyboard = Keyboard.current;
+        if (keyboard == null || !keyboard.anyKey.wasPressedThisFrame) return;
+        for (Key k = Key.A; k <= Key.Z; k++)
+        {
+            if (!keyboard[k].wasPressedThisFrame) continue;
+            if (k == CheatWord[cheatIndex]) cheatIndex++;
+            else cheatIndex = k == CheatWord[0] ? 1 : 0;
+            if (cheatIndex < CheatWord.Length) continue;
+            cheatIndex = 0;
+            SkipLevel();
+        }
+    }
+
+    // goes through the set-level script, then plays the normal level change
+    void SkipLevel()
+    {
+        if (Blocked || client.Waiting || levelNumber >= MaxLevel) return;
+        long next = levelNumber + 1;
+        StartCoroutine(ChangeLevel(() => client.SetLevel(next), 0f));
     }
 
     void Update()
     {
+        ReadCheat();
         float dt = Time.deltaTime;
         foreach (var r in reels.Values) r.Tick(dt, spinSpeed, slowSpeed);
+        CheckLandings();
         WatchLevelClear();
+        UpdateSigns();
+        if (Count > 0)
+        {
+            board.SetInfo(levelNumber, view + 1);
+            board.SetTarget(levelTarget);
+        }
 
         if (Loading)
         {
             foreach (var p in pool) p.Hide();
+            foreach (var n in numbers) n.root.gameObject.SetActive(false);
             return;
         }
         viewOffset = Mathf.Lerp(viewOffset, 0, 1 - Mathf.Exp(-slideSharpness * dt));
-        UpdateDrag();
 
-        float rel = viewOffset - dragCells;
-        float fl = Mathf.Floor(rel);
+        float fl = Mathf.Floor(viewOffset);
         long baseIdx = view + (long)fl;
-        float frac = rel - fl;
+        float frac = viewOffset - fl;
 
         int h = (pool.Length - 1) / 2;
         for (int k = -h; k <= h; k++)
@@ -282,27 +444,46 @@ public class ReelCarousel : MonoBehaviour
             var v = pool[k + h];
             long i = baseIdx + k;
             float x = k - frac, d = Mathf.Abs(x);
-            if (i < 0 || i >= Count || d >= MaxDist) { v.Hide(); continue; }
+            var number = numbers[k + h];
+            if (i < 0 || i >= Count || d >= MaxDist) { v.Hide(); number.root.gameObject.SetActive(false); continue; }
             var r = Get(i);
             float near = sideCount > 0 ? Mathf.Clamp01(d / sideCount) : 1f;
             float bright = Mathf.Lerp(1f, farBrightness, Mathf.SmoothStep(0, 1, near));
             float alpha = 1f - Mathf.SmoothStep(0, 1, d - sideCount);
             var pos = new Vector3(x * spacing, 0, d * d * sideDepth);
             float scale = Mathf.Lerp(1f, sideScale, near);
-            v.Show(r.offset, r.phase, pos, x * sideYaw, scale, bright, alpha, baseRot, background);
+            if (i > frontier) bright *= 0.7f;
+            var pose = ReelAnim.Evaluate(r, Time.time);
+            ReelAnim.Slide(ref pose, Time.time - movedAt, moveDir, 1f - Mathf.Clamp01(d));
+            v.Show(r.offset, r.phase, pos, x * sideYaw, scale, bright, alpha, baseRot, background, pose);
+            ShowNumber(number, i + 1, r.mode, i > frontier, pos, x * sideYaw, scale, bright, alpha, 1f - Mathf.Clamp01(d));
         }
+    }
+
+    // the box number under the front face: green when solved, red when wrong, grey while locked
+    void ShowNumber(ToyNumber number, long value, ReelState.Mode mode, bool locked, Vector3 pos, float yaw, float scale,
+                    float bright, float alpha, float center)
+    {
+        number.root.gameObject.SetActive(true);
+        number.root.localPosition = pos + Quaternion.Euler(0, yaw, 0) * new Vector3(0f, -numberDrop, -1.45f) * scale;
+        number.root.localScale = Vector3.one * (scale * Mathf.Lerp(1f, 1.2f, center));
+        Color c = mode == ReelState.Mode.Correct ? new Color(0.45f, 1f, 0.45f)
+                : mode == ReelState.Mode.Wrong ? new Color(1f, 0.4f, 0.35f)
+                : locked ? new Color(0.5f, 0.5f, 0.55f)
+                : Color.Lerp(Color.white, new Color(1f, 0.82f, 0.28f), center);
+        c = Color.Lerp(background, c, bright);
+        c.a = alpha;
+        number.Set(value.ToString(), c);
     }
 
     void OnGUI()
     {
         if (Loading) { DrawLoading(); return; }
+        if (client.Offline && !changingLevel) GUI.Label(new Rect(20, 20, 400, 25), "OFFLINE prototype (not logged in)");
+        if (!showPanel || changingLevel || PadOpen) return;
         var s = Count > 0 ? Get(view) : null;
-        GUI.Label(new Rect(20, 20, 900, 30), $"Level {levelNumber:N0}   Target: {Names[levelTarget]}   Reel {view + 1:N0}/{Count:N0}");
         GUI.Label(new Rect(20, 45, 900, 30), $"Timer: {client.Elapsed:0.00}s   {(client.Waiting ? "(waiting for server)" : "")}   {s?.mode}");
 
-        if (clearedShown) { DrawClearedPanel(); return; }
-
-        if (!showPanel) return;
         GUILayout.BeginArea(panelRect, GUI.skin.box);
 
         int reelDigits = Count.ToString().Length;
@@ -338,7 +519,7 @@ public class ReelCarousel : MonoBehaviour
         {
             GUILayout.Label($"Reel 1 – {Count:N0}   ·   Level 1 – {MaxLevel:N0}");
         }
-        GUILayout.Label("Click: stop   Hold + drag: slide   ← →: move");
+        GUILayout.Label("Signs or keys: Space, ← →");
         GUILayout.EndArea();
     }
 
@@ -399,28 +580,5 @@ public class ReelCarousel : MonoBehaviour
         GUI.Label(new Rect(0, cy, Screen.width, 30), msg, textStyle);
         if (client.Ready && GUI.Button(new Rect((Screen.width - 200) / 2, cy + 45, 200, 50), "Retry", buttonStyle))
             client.ContinueToNextLevel();
-    }
-
-    void DrawClearedPanel()
-    {
-        EnsureStyles();
-
-        var screen = new Rect(0, 0, Screen.width, Screen.height);
-        var old = GUI.color;
-        GUI.color = new Color(0, 0, 0, 0.6f);
-        GUI.DrawTexture(screen, Texture2D.whiteTexture);
-        GUI.color = old;
-
-        float w = 460, hgt = 260;
-        var box = new Rect((Screen.width - w) / 2, (Screen.height - hgt) / 2, w, hgt);
-        GUI.Box(box, GUIContent.none);
-        GUI.Label(new Rect(box.x, box.y + 25, w, 50), $"LEVEL {clearedLevel:N0} CLEARED", titleStyle);
-        GUI.Label(new Rect(box.x, box.y + 85, w, 30), $"Next: level {client.Level:N0}  ·  {client.ReelCount:N0} reels", textStyle);
-        GUI.Label(new Rect(box.x, box.y + 115, w, 30), $"New target: {Names[client.Target]}", textStyle);
-
-        GUI.enabled = !client.Waiting;
-        if (GUI.Button(new Rect(box.x + (w - 260) / 2, box.y + 170, 260, 60), client.Waiting ? "Loading..." : "Next Level  ▶", buttonStyle))
-            NextLevel();
-        GUI.enabled = true;
     }
 }
