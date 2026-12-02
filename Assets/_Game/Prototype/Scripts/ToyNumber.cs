@@ -4,18 +4,19 @@ using UnityEngine;
 // A number written with the hand drawn toy digits.
 public class ToyNumber
 {
-    const string Glyphs = "0123456789/";
+    const string Glyphs = "0123456789/.";
     static readonly Dictionary<Texture2D, Sprite[]> sheets = new Dictionary<Texture2D, Sprite[]>();
 
     public readonly Transform root;
     readonly Sprite[] sprites;
     readonly float height, maxWidth;
+    readonly int order;
     readonly List<SpriteRenderer> chars = new List<SpriteRenderer>();
     Color color = Color.white;
     string text;
 
-    // sheet: the glyphs 0123456789/ side by side in equal cells
-    public ToyNumber(string name, Texture2D sheet, Transform parent, float height, float maxWidth)
+    // sheet: the glyphs 0123456789/. side by side in equal cells
+    public ToyNumber(string name, Texture2D sheet, Transform parent, float height, float maxWidth, int sortingOrder = 0)
     {
         if (!sheets.TryGetValue(sheet, out sprites) || sprites[0] == null)
         {
@@ -27,6 +28,7 @@ public class ToyNumber
         }
         this.height = height;
         this.maxWidth = maxWidth;
+        order = sortingOrder;
         root = new GameObject(name).transform;
         root.SetParent(parent, false);
     }
@@ -55,7 +57,7 @@ public class ToyNumber
             if (!used) continue;
             chars[i].sprite = sprites[Glyphs.IndexOf(value[i])];
             chars[i].color = tint;
-            chars[i].sortingOrder = i;
+            chars[i].sortingOrder = order + i;
             chars[i].transform.localPosition = new Vector3((i - (value.Length - 1) * 0.5f) * advance * fit, i % 2 == 0 ? 0.012f : -0.012f, -0.001f * i);
             chars[i].transform.localScale = Vector3.one * (height * fit);
         }

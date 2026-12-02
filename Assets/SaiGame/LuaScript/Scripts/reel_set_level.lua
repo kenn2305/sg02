@@ -1,15 +1,10 @@
-local function rand(state, lo, hi)
-    state.rng = (state.rng or 0) + 1
-    math.randomseed(state.seed + state.rng * 7919)
-    return math.random(lo, hi)
-end
+require "reel_config"
 
-local function new_target(state)
-    if state.target == nil then
-        return rand(state, 0, 7)
-    end
-    return (state.target + rand(state, 1, 7)) % 8
-end
+-- testing only: jump to a level (also used by the SAIGAME cheat)
+
+local cfg = reel_config.settings()
+if not cfg.debug then output.error = "Debug tools are switched off"; return end
+local now = ctx.timestamp
 
 local sid   = payload.session_id
 local level = tonumber(payload.level)
@@ -21,18 +16,14 @@ if level > 4503599627370495 then output.error = "level is too large"; return end
 
 local state, err = game.battle_session_get(sid)
 if err or not state then output.error = "Cannot find current session"; return end
+reel_config.prepare(state, cfg, now)
 
-state.seed = state.seed or (ctx.timestamp % 1000003)
-state.rng  = state.rng or 0
-state.level      = level
-state.reel_count = 2 * level
-state.target     = new_target(state)
-state.done, state.correct = {}, 0
-state.last_stop  = ctx.timestamp
+reel_config.go_to_level(state, level, cfg)
+if state.hp <= 0 then state.hp = cfg.hp_max end
+state.last_stop = now
+reel_config.new_cue(state, cfg)
 
 local save_err = game.battle_session_update(sid, state)
 if save_err then output.error = "Cannot save session: " .. tostring(save_err); return end
 
-output.level      = state.level
-output.reel_count = state.reel_count
-output.target     = state.target
+reel_config.describe(state, cfg, output)

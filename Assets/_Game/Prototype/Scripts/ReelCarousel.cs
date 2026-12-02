@@ -5,7 +5,7 @@ using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-public class ReelCarousel : MonoBehaviour
+public partial class ReelCarousel : MonoBehaviour
 {
     [Header("References")]
     [Tooltip("ReelServerClient component (usually on the same object)")]
@@ -67,14 +67,15 @@ public class ReelCarousel : MonoBehaviour
     [Tooltip("How far below the middle of a box the number sits")]
     [SerializeField] float numberDrop = 1.55f;
 
-    [Header("Cheat")]
-    [Tooltip("Editor and development builds only: type SAIGAME to clear the level")]
-    [SerializeField] bool cheats = true;
+    [Header("Health and tokens")]
+    [Tooltip("The toy board with the health bar, token cells, time and SKIP")]
+    [SerializeField] ToyHud hud;
+    [Tooltip("Daubed letter sheet used for screen messages")]
+    [SerializeField] Texture2D letters;
 
-    [Header("Test Panel")]
-    [Tooltip("Show the Go to reel / Set level panel")]
-    [SerializeField] bool showPanel = true;
-    [SerializeField] Rect panelRect = new Rect(20, 80, 320, 120);
+    [Header("Cheat")]
+    [Tooltip("Editor and development builds only: type SAIGAME to clear the level, F1 opens God mode")]
+    [SerializeField] bool cheats = true;
 
     int Half => sideCount + 1;
     float MaxDist => sideCount + 1f;
@@ -96,10 +97,9 @@ public class ReelCarousel : MonoBehaviour
     Camera cam;
     Quaternion baseRot;
     InputAction click, key, left, right;
-    string reelInput = "", levelInput = "";
     long clearedLevel;
     bool changingLevel, levelReady;
-    GUIStyle titleStyle, textStyle, buttonStyle;
+    float diedAt = -100f;
 
     long levelNumber, levelCount;
     int levelTarget;
@@ -126,6 +126,8 @@ public class ReelCarousel : MonoBehaviour
         numbers = new ToyNumber[pool.Length];
         for (int k = 0; k < numbers.Length; k++) numbers[k] = new ToyNumber("BoxLabel", board.DigitSheet, transform, numberSize, 2.2f);
         if (pad != null) pad.Init(cam, board.DigitSheet, TryJump);
+        ToyFont.Sheet = letters;
+        if (hud != null) hud.Init(cam);
 
         click = new InputAction(type: InputActionType.Button, binding: "<Pointer>/press");
         click.performed += OnClick;
@@ -143,6 +145,7 @@ public class ReelCarousel : MonoBehaviour
 
         client.OnStarted += BuildLevel;
         client.OnStopResult += OnResult;
+        client.OnActionResult += OnAction;
     }
 
     void OnDestroy() { click?.Dispose(); key?.Dispose(); left?.Dispose(); right?.Dispose(); }
@@ -156,6 +159,8 @@ public class ReelCarousel : MonoBehaviour
         burst.Clear();
         movedAt = -100f;
         ReadSolved();
+        // a box still missed on the server (closed while out of health) shows its wrong result
+        if (client.LastMiss >= 0 && client.LastMiss < Count) Get(client.LastMiss).SetWrong();
         view = Math.Clamp(frontier, 0, Math.Max(0, Count - 1));
         if (pad != null) pad.Close();
         pending = -1;
@@ -216,6 +221,8 @@ public class ReelCarousel : MonoBehaviour
         yield return new WaitForSeconds(1.2f);
         yield return board.ZoomOut();
         changingLevel = false;
+        // the server clock ran during the zoom: restart it now that the boxes are visible
+        client.MarkReady(frontier);
     }
 
     void BeginLoading()
@@ -260,12 +267,9 @@ public class ReelCarousel : MonoBehaviour
         return true;
     }
 
-    bool OverPanel(Vector2 screen) =>
-        showPanel && !PadOpen && panelRect.Contains(new Vector2(screen.x, Screen.height - screen.y));
-
     SignButton SignAt(Vector2 screen)
     {
-        if (OverPanel(screen) || !Physics.Raycast(cam.ScreenPointToRay(screen), out var hit)) return null;
+        if (OverGodPanel(screen) || !Physics.Raycast(cam.ScreenPointToRay(screen), out var hit)) return null;
         return hit.collider.GetComponentInParent<SignButton>();
     }
 
@@ -274,9 +278,26 @@ public class ReelCarousel : MonoBehaviour
         if (Pointer.current == null) return;
         if (PadOpen) { pad.Click(Pointer.current.position.ReadValue()); return; }
         if (Blocked) return;
-        var sign = SignAt(Pointer.current.position.ReadValue());
+        var screen = Pointer.current.position.ReadValue();
+        if (hud != null && !OverGodPanel(screen) && Physics.Raycast(cam.ScreenPointToRay(screen), out var hit) && hud.IsSkip(hit.collider))
+        {
+            if (CanUseTokens) UseTokens(); else hud.Deny();
+            return;
+        }
+        var sign = SignAt(screen);
         if (sign != null) Activate(sign.Kind, ReelServerClient.FromInputTime(c.time));
     }
+
+    // spends a full token bar: the missed box counts as solved and health comes back
+    void UseTokens()
+    {
+        if (!CanUseTokens) return;
+        if (!client.SkipWithTokens(frontier)) return;
+        if (view != frontier) Move(frontier - view);
+    }
+
+    bool CanUseTokens => !Blocked && !client.Waiting && client.TokenBarFull
+                         && client.LastMiss >= 0 && client.LastMiss == frontier;
 
     // Space / Enter: reroll a wrong box, otherwise stop it
     void Tap(double t)
@@ -293,9 +314,10 @@ public class ReelCarousel : MonoBehaviour
         {
             case SignButton.Action.Prev: return view > 0;
             case SignButton.Action.Next: return view < Count - 1;
-            case SignButton.Action.Stop: return !client.Waiting && view == frontier && Get(view).mode == ReelState.Mode.Spin;
+            case SignButton.Action.Stop: return !client.Waiting && client.Hp > 0 && view == frontier
+                                                && client.LastMiss != view && Get(view).mode == ReelState.Mode.Spin;
             case SignButton.Action.Jump: return pad != null;
-            default: return Get(view).mode == ReelState.Mode.Wrong;
+            default: return !client.Waiting && client.Hp > 0 && Get(view).mode == ReelState.Mode.Wrong;
         }
     }
 
@@ -319,7 +341,7 @@ public class ReelCarousel : MonoBehaviour
             case SignButton.Action.Next: Move(1); break;
             case SignButton.Action.Stop: TryStop(pressTime); break;
             case SignButton.Action.Jump: pad.Open(Count, lastSolved); break;
-            default: Get(view).Respin(); break;
+            default: client.Reroll(view); break;
         }
     }
 
@@ -367,11 +389,36 @@ public class ReelCarousel : MonoBehaviour
             if ((bool)o["correct"]) MarkSolved(pending);
         }
         pending = -1;
-        if ((bool)o["level_clear"])
+        bool dead = o["dead"] != null && (bool)o["dead"];
+        if (dead) diedAt = Time.unscaledTime;
+        // a death goes through the same zoom as a level change, back to level 1
+        if ((bool)o["level_clear"] || dead)
         {
             clearedLevel = levelNumber;
             lastReel = landed;
             clearScheduled = false;
+        }
+    }
+
+    void OnAction(JObject o)
+    {
+        long reel = frontier;
+        switch ((string)o["action"])
+        {
+            case "reroll":
+                if (reels.TryGetValue(reel, out var r)) r.Respin();
+                break;
+            case "skip":
+                Get(reel).SetDone(levelTarget);
+                MarkSolved(reel);
+                burst.Play(transform.TransformPoint(new Vector3(0f, 0.2f, -1.7f)));
+                if ((bool)o["level_clear"])
+                {
+                    clearedLevel = levelNumber;
+                    lastReel = -1;
+                    clearScheduled = false;
+                }
+                break;
         }
     }
 
@@ -381,7 +428,8 @@ public class ReelCarousel : MonoBehaviour
     void WatchLevelClear()
     {
         if (clearedLevel <= 0 || clearScheduled || changingLevel) return;
-        bool landed = lastReel < 0 || !reels.TryGetValue(lastReel, out var r) || r.mode == ReelState.Mode.Correct;
+        bool landed = lastReel < 0 || !reels.TryGetValue(lastReel, out var r)
+                      || r.mode == ReelState.Mode.Correct || r.mode == ReelState.Mode.Wrong;
         if (!landed) return;
         clearScheduled = true;
         StartCoroutine(ChangeLevel(client.ContinueToNextLevel, levelDelay));
@@ -415,6 +463,7 @@ public class ReelCarousel : MonoBehaviour
     void Update()
     {
         ReadCheat();
+        UpdateGodMode();
         float dt = Time.deltaTime;
         foreach (var r in reels.Values) r.Tick(dt, spinSpeed, slowSpeed);
         CheckLandings();
@@ -424,6 +473,11 @@ public class ReelCarousel : MonoBehaviour
         {
             board.SetInfo(levelNumber, view + 1);
             board.SetTarget(levelTarget);
+        }
+        if (hud != null && Count > 0)
+        {
+            bool running = !client.Waiting && !changingLevel && client.Hp > 0 && Get(frontier).mode == ReelState.Mode.Spin;
+            hud.Show(client.Hp, client.HpMax, client.Tokens, client.TokenCap, running ? client.Elapsed : -1, CanUseTokens);
         }
 
         if (Loading)
@@ -454,10 +508,19 @@ public class ReelCarousel : MonoBehaviour
             float scale = Mathf.Lerp(1f, sideScale, near);
             if (i > frontier) bright *= 0.7f;
             var pose = ReelAnim.Evaluate(r, Time.time);
+            if (i == frontier && CueShowing(r)) ReelAnim.Cue(ref pose, (float)((client.Elapsed - client.CueAt) / client.CueWindow));
             ReelAnim.Slide(ref pose, Time.time - movedAt, moveDir, 1f - Mathf.Clamp01(d));
             v.Show(r.offset, r.phase, pos, x * sideYaw, scale, bright, alpha, baseRot, background, pose);
             ShowNumber(number, i + 1, r.mode, i > frontier, pos, x * sideYaw, scale, bright, alpha, 1f - Mathf.Clamp01(d));
         }
+    }
+
+    // the playable box shakes in the window where a stop always lands on the target
+    bool CueShowing(ReelState r)
+    {
+        if (changingLevel || client.Waiting || client.Hp <= 0 || client.CueAt < 0 || r.mode != ReelState.Mode.Spin) return false;
+        double t = client.Elapsed - client.CueAt;
+        return t >= 0 && t <= client.CueWindow;
     }
 
     // the box number under the front face: green when solved, red when wrong, grey while locked
@@ -478,49 +541,9 @@ public class ReelCarousel : MonoBehaviour
 
     void OnGUI()
     {
-        if (Loading) { DrawLoading(); return; }
-        if (client.Offline && !changingLevel) GUI.Label(new Rect(20, 20, 400, 25), "OFFLINE prototype (not logged in)");
-        if (!showPanel || changingLevel || PadOpen) return;
-        var s = Count > 0 ? Get(view) : null;
-        GUI.Label(new Rect(20, 45, 900, 30), $"Timer: {client.Elapsed:0.00}s   {(client.Waiting ? "(waiting for server)" : "")}   {s?.mode}");
-
-        GUILayout.BeginArea(panelRect, GUI.skin.box);
-
-        int reelDigits = Count.ToString().Length;
-        GUILayout.BeginHorizontal();
-        GUILayout.Label("Go to reel", GUILayout.Width(80));
-        reelInput = Digits(GUILayout.TextField(reelInput, reelDigits), reelDigits);
-        bool reelOk = long.TryParse(reelInput, out long n) && n >= 1 && n <= Count;
-        GUI.enabled = reelOk;
-        if (GUILayout.Button("Go", GUILayout.Width(50))) { JumpTo(n); GUI.FocusControl(null); }
-        GUI.enabled = true;
-        GUILayout.EndHorizontal();
-
-        GUILayout.BeginHorizontal();
-        GUILayout.Label("Set level", GUILayout.Width(80));
-        levelInput = Digits(GUILayout.TextField(levelInput, MaxLevelDigits), MaxLevelDigits);
-        bool levelOk = long.TryParse(levelInput, out long lv) && lv >= 1 && lv <= MaxLevel;
-        GUI.enabled = levelOk && !client.Waiting;
-        if (GUILayout.Button("Set", GUILayout.Width(50)) && client.SetLevel(lv)) { levelInput = ""; GUI.FocusControl(null); BeginLoading(); }
-        GUI.enabled = true;
-        GUILayout.EndHorizontal();
-
-        string problem =
-            reelInput.Length > 0 && !reelOk ? $"Reel must be 1 – {Count:N0}" :
-            levelInput.Length > 0 && !levelOk ? $"Level must be 1 – {MaxLevel:N0}" : null;
-        if (problem != null)
-        {
-            var oldColor = GUI.contentColor;
-            GUI.contentColor = new Color(1f, 0.45f, 0.4f);
-            GUILayout.Label(problem);
-            GUI.contentColor = oldColor;
-        }
-        else
-        {
-            GUILayout.Label($"Reel 1 – {Count:N0}   ·   Level 1 – {MaxLevel:N0}");
-        }
-        GUILayout.Label("Signs or keys: Space, ← →");
-        GUILayout.EndArea();
+        if (Loading) { DrawLoading(); DrawGodMode(); return; }
+        DrawMessages();
+        DrawGodMode();
     }
 
     const long MaxLevel = 4503599627370495;
@@ -539,46 +562,44 @@ public class ReelCarousel : MonoBehaviour
         return sb.ToString();
     }
 
-    void EnsureStyles()
+    // text sizes follow the screen height
+    static float Unit => Screen.height / 720f;
+
+    void DrawMessages()
     {
-        if (titleStyle != null) return;
-        titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 40, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        titleStyle.normal.textColor = new Color(1f, 0.85f, 0.3f);
-        textStyle = new GUIStyle(GUI.skin.label) { fontSize = 20, alignment = TextAnchor.MiddleCenter };
-        textStyle.normal.textColor = Color.white;
-        buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 24, fontStyle = FontStyle.Bold };
+        float cx = Screen.width * 0.5f, wide = Screen.width * 0.9f;
+        var red = new Color(1f, 0.35f, 0.28f);
+        if (changingLevel && Time.unscaledTime - diedAt < 6f)
+            ToyFont.Draw("YOU DIED - BACK TO LEVEL 1", new Vector2(cx, Screen.height * 0.84f), 54f * Unit, red, wide);
+        if (!changingLevel && !PadOpen && client.Hp <= 0 && Count > 0)
+            ToyFont.Draw("OUT OF HEALTH! TAP SKIP TO SURVIVE", new Vector2(cx, Screen.height * 0.74f), 34f * Unit, red, wide);
+        if (client.Offline && !changingLevel && !PadOpen)
+            ToyFont.Draw("OFFLINE", new Vector2(56f * Unit, Screen.height - 20f * Unit), 22f * Unit, new Color(0.75f, 0.7f, 0.6f));
     }
 
     void DrawLoading()
     {
-        EnsureStyles();
         var old = GUI.color;
         GUI.color = background;
         GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
         GUI.color = old;
 
-        float cy = Screen.height / 2f;
+        float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f, wide = Screen.width * 0.9f;
+        var gold = new Color(1f, 0.82f, 0.3f);
         string dots = new string('.', 1 + (int)(Time.unscaledTime * 3f) % 3);
-        string title = client.Ready && client.Level > 0 ? $"LOADING LEVEL {client.Level:N0}" : "LOADING";
-        GUI.Label(new Rect(0, cy - 60, Screen.width, 50), title, titleStyle);
+        string title = client.Ready && client.Level > 0 ? "LOADING LEVEL " + client.Level : "LOADING";
+        ToyFont.Draw(title, new Vector2(cx, cy - 50f * Unit), 60f * Unit, gold, wide);
 
         bool failed = waitingStart && !client.Waiting;
         if (!failed)
         {
-            GUI.Label(new Rect(0, cy, Screen.width, 30), "Building reels" + dots, textStyle);
-            float w = 300, t = Mathf.Repeat(Time.unscaledTime * 0.8f, 1f);
-            var bar = new Rect((Screen.width - w) / 2, cy + 45, w, 8);
-            GUI.color = new Color(1, 1, 1, 0.15f);
-            GUI.DrawTexture(bar, Texture2D.whiteTexture);
-            GUI.color = new Color(1f, 0.85f, 0.3f);
-            GUI.DrawTexture(new Rect(bar.x + (w - 80) * t, bar.y, 80, bar.height), Texture2D.whiteTexture);
-            GUI.color = old;
+            ToyFont.Draw("BUILDING REELS" + dots, new Vector2(cx, cy + 20f * Unit), 30f * Unit, Color.white, wide);
             return;
         }
 
-        string msg = client.Ready ? "Could not reach the server." : "Not logged in: start the game from the Login scene.";
-        GUI.Label(new Rect(0, cy, Screen.width, 30), msg, textStyle);
-        if (client.Ready && GUI.Button(new Rect((Screen.width - 200) / 2, cy + 45, 200, 50), "Retry", buttonStyle))
+        string msg = client.Ready ? "COULD NOT REACH THE SERVER" : "NOT LOGGED IN: START FROM THE LOGIN SCENE";
+        ToyFont.Draw(msg, new Vector2(cx, cy + 20f * Unit), 30f * Unit, Color.white, wide);
+        if (client.Ready && ToyFont.Button(new Rect(cx - 110f * Unit, cy + 60f * Unit, 220f * Unit, 54f * Unit), "RETRY", gold))
             client.ContinueToNextLevel();
     }
 }

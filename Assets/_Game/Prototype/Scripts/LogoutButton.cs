@@ -13,7 +13,6 @@ public class LogoutButton : MonoBehaviour
 
     float confirmUntil;
     bool leaving;
-    GUIStyle style;
 
     static SaiAuth Auth => SaiServer.Instance != null ? SaiServer.Instance.SaiAuth : null;
 
@@ -22,22 +21,16 @@ public class LogoutButton : MonoBehaviour
         var auth = Auth;
         if (auth == null || (!leaving && string.IsNullOrEmpty(auth.RefreshToken))) return;
 
-        // keep the button readable on large screens
         float k = Mathf.Max(1f, Screen.height / 720f);
-        var old = GUI.matrix;
-        GUI.matrix = Matrix4x4.Scale(new Vector3(k, k, 1f));
-        if (style == null) style = new GUIStyle(GUI.skin.button) { fontSize = 14 };
-
         bool confirming = Time.unscaledTime < confirmUntil;
-        var area = new Rect(Screen.width / k - 142f, Screen.height / k - 40f, 132f, 30f);
-        GUI.enabled = !leaving;
-        if (GUI.Button(area, leaving ? "Logging out..." : confirming ? "Click to confirm" : "Log out", style))
+        float width = (confirming ? 210f : 132f) * k;
+        var area = new Rect(Screen.width - width - 10f * k, Screen.height - 40f * k, width, 30f * k);
+        string label = leaving ? "LOGGING OUT..." : confirming ? "CLICK TO CONFIRM" : "LOG OUT";
+        if (ToyFont.Button(area, label, confirming ? new Color(1f, 0.45f, 0.35f) : Color.white) && !leaving)
         {
             if (confirming) StartCoroutine(Leave(auth));
             else confirmUntil = Time.unscaledTime + confirmTime;
         }
-        GUI.enabled = true;
-        GUI.matrix = old;
     }
 
     IEnumerator Leave(SaiAuth auth)

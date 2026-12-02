@@ -119,6 +119,59 @@ NavMeshSettings:
     debug:
       m_Flags: 0
   m_NavMeshData: {fileID: 0}
+--- !u!1 &215185838
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 215185840}
+  - component: {fileID: 215185839}
+  m_Layer: 0
+  m_Name: ToyHud
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &215185839
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 215185838}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 93459daf33014c442be76fb7dac25900, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ToyHud
+  board: {fileID: 2800000, guid: cc845f186a70f464b9297cb95bbe2a5e, type: 3}
+  healthFill: {fileID: 2800000, guid: e2ee7a8af4038cd44a35ad54510e59e0, type: 3}
+  tokenFill: {fileID: 2800000, guid: 27b71a348cb7c7644a4f4d2a61b8ba49, type: 3}
+  skipLit: {fileID: 2800000, guid: 8c764eaf20ec5e946bb2bf14b28851d5, type: 3}
+  blood: {fileID: 2800000, guid: ff26b095ee0ad9c4a8f3b326001e8c6d, type: 3}
+  lowHealthBlood: {fileID: 2800000, guid: f35d603b313f8d44d9f28f92b20f7eb2, type: 3}
+  inkDigits: {fileID: 2800000, guid: 59d93a8d88d1f4040a1834a73ac78022, type: 3}
+  width: 3.89
+  cornerOffset: {x: 0.17, y: 0}
+--- !u!4 &215185840
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 215185838}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &251988564
 GameObject:
   m_ObjectHideFlags: 0
@@ -175,14 +228,9 @@ MonoBehaviour:
   pad: {fileID: 3798727773724838921}
   numberSize: 0.4
   numberDrop: 1.55
+  hud: {fileID: 215185839}
+  letters: {fileID: 2800000, guid: 0180eb21a5e3ba8458c2f914283b4269, type: 3}
   cheats: 1
-  showPanel: 1
-  panelRect:
-    serializedVersion: 2
-    x: 20
-    y: 80
-    width: 320
-    height: 120
 --- !u!4 &251988566
 Transform:
   m_ObjectHideFlags: 0
@@ -273,7 +321,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 9120687845356668058, guid: 8b1ac4de946092f4bbfea309651708e2, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -1.5457989
+      value: -1.4795083
       objectReference: {fileID: 0}
     - target: {fileID: 9120687845356668058, guid: 8b1ac4de946092f4bbfea309651708e2, type: 3}
       propertyPath: m_LocalPosition.y
@@ -495,7 +543,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8090642892231599480, guid: 9af89eadf76db2744a7228ec716263b6, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -4.025651
+      value: -3.9420578
       objectReference: {fileID: 0}
     - target: {fileID: 8090642892231599480, guid: 9af89eadf76db2744a7228ec716263b6, type: 3}
       propertyPath: m_LocalPosition.y
@@ -576,7 +624,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 650227617735785583, guid: 2dce2c2ad626c804a83ec0370cda7ae2, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 1.1320763
+      value: 1.1551877
       objectReference: {fileID: 0}
     - target: {fileID: 650227617735785583, guid: 2dce2c2ad626c804a83ec0370cda7ae2, type: 3}
       propertyPath: m_LocalPosition.y
@@ -671,6 +719,7 @@ MonoBehaviour:
   startScripts: reel_start
   stopScript: reel_stop
   setLevelScript: reel_set_level
+  actionScript: reel_action
   logResponses: 1
   offlineWithoutLogin: 1
 --- !u!4 &958732830
@@ -837,7 +886,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6565199529103361910, guid: d88ca0438c554e040967865622d8e2f1, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 3.995465
+      value: 3.9449837
       objectReference: {fileID: 0}
     - target: {fileID: 6565199529103361910, guid: d88ca0438c554e040967865622d8e2f1, type: 3}
       propertyPath: m_LocalPosition.y
@@ -1144,3 +1193,4 @@ SceneRoots:
   - {fileID: 9049614276976962190}
   - {fileID: 3798727773724838920}
   - {fileID: 697278990730744612}
+  - {fileID: 215185840}

@@ -69,6 +69,13 @@ public class ReelState
         respinAt = Time.time;
     }
 
+    // a box the server still counts as missed when the game is reopened
+    public void SetWrong()
+    {
+        mode = Mode.Wrong;
+        resultAt = Time.time - 10f;
+    }
+
     public void SetDone(int symbol)
     {
         result = symbol;

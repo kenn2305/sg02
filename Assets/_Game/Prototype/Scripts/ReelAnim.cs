@@ -44,6 +44,17 @@ public static class ReelAnim
         pose.euler.y += dir * 10f * center * Mathf.Sin(Mathf.PI * u) * (1f - u);
     }
 
+    // The "now!" signal: a sudden jolt upwards, then a fast rattle that dies away.
+    // u runs from 0 to 1 over the (short) reaction window.
+    public static void Cue(ref ReelPose pose, float u)
+    {
+        float jolt = Mathf.Sin(Mathf.PI * Mathf.Clamp01(u * 2.4f));
+        float fade = 1f - u;
+        pose.move += new Vector3(Mathf.Sin(u * Mathf.PI * 18f) * 0.07f * fade, 0.2f * jolt, -0.16f * jolt);
+        pose.euler.z += Mathf.Sin(u * Mathf.PI * 14f) * 9f * fade;
+        pose.squash = Vector3.Scale(pose.squash, new Vector3(1f - 0.07f * jolt, 1f + 0.12f * jolt, 1f - 0.07f * jolt));
+    }
+
     // crouch, jump with a full twirl, bouncy landing, gold flashes
     static void Correct(ref ReelPose pose, float t)
     {
