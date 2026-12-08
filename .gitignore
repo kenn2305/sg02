@@ -66,3 +66,7 @@ Thumbs.db
 /Assets/Screenshots/
 /Assets/Screenshots.meta
 *.blend1
+
+# server-only number for the reel random seed (this repo is public)
+reel_secret.lua
+reel_secret.lua.meta

@@ -1,10 +1,19 @@
 require "reel_config"
+require "reel_secret"
 
 local cfg = reel_config.settings()
 local now = ctx.timestamp
 
 local session_id = game.battle_session_current_id()
 local state = session_id and game.battle_session_get(session_id) or nil
+
+-- without this the rewards could be worked out from the time the run was made.
+-- Only salt after the session exists: the client can read the data a session was created with.
+local function salt_seed()
+    if state.salted then return end
+    state.seed = (state.seed * reel_secret.salt()) % 2147483647
+    state.salted = true
+end
 
 local function main()
     if not state then
@@ -18,11 +27,11 @@ local function main()
     else
         reel_config.prepare(state, cfg, now)
         if state.target == nil then state.target = reel_config.new_target(state) end
-        -- coming back counts as a reroll, unless the run waits for the token bar
-        if state.hp > 0 then state.last_miss = nil end
-        local err = game.battle_session_update(session_id, state)
-        if err then output.error = err; return false end
     end
+
+    salt_seed()
+    local err = game.battle_session_update(session_id, state)
+    if err then output.error = err; return false end
     return true
 end
 
@@ -30,5 +39,4 @@ if not main() then return end
 
 output.session_id  = session_id
 output.correct     = state.correct
-output.server_time = now
 reel_config.describe(state, cfg, output)

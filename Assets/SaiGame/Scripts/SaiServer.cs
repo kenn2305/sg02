@@ -567,6 +567,8 @@ namespace SaiGame.Services
         protected override void LoadComponents()
         {
             base.LoadComponents();
+            // release builds keep account data (names, emails) out of the player log
+            if (!Debug.isDebugBuild) this.showDebugLog = this.showJsonRequest = this.showJsonResponse = false;
             this.LoadServerEndpointFromPlayerPrefs();
             this.SyncLegacyServerFieldsFromEndpoint();
             this.LoadSaiAuth();

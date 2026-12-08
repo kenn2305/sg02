@@ -47,13 +47,13 @@ public partial class ReelCarousel
         {
             if (view != frontier) { Move(frontier - view); autoWait = Time.time + 0.4f; return; }
             if (client.TokenBarFull && client.LastMiss == frontier) { UseTokens(); autoWait = Time.time + 0.6f; return; }
-            if (r.mode == ReelState.Mode.Wrong && Time.time - r.resultAt > 0.9f && client.Hp > 0) { Activate(SignButton.Action.Reroll, 0); return; }
+            if (r.mode == ReelState.Mode.Wrong && Time.time - r.resultAt > 0.9f && client.Hp > 0) { Activate(SignButton.Action.Reroll); return; }
         }
 
         if (r.mode != ReelState.Mode.Spin || view != frontier || client.Hp <= 0) return;
         // a bouncing box is a sure hit; auto play does not wait for one
         bool now = client.BounceReel == frontier || autoPlay;
-        if (now && Time.time > autoWait) { autoWait = Time.time + 0.5f; Activate(SignButton.Action.Stop, 0); }
+        if (now && Time.time > autoWait) { autoWait = Time.time + 0.5f; Activate(SignButton.Action.Stop); }
     }
 
     void Switch(string label, bool on, string field)

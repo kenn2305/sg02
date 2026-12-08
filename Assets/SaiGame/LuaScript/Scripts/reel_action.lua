@@ -91,10 +91,10 @@ else
     end
 end
 
-reel_config.sync_run_items(state, cfg, tokens_before, gold_before, output)
-
 local save_err = game.battle_session_update(sid, state)
 if save_err then output.error = "Cannot save session: " .. tostring(save_err); return end
+-- only after the run is saved: a failed save must not leave items behind
+reel_config.sync_run_items(state, cfg, tokens_before, gold_before, output)
 
 output.action      = action
 output.level_clear = clear

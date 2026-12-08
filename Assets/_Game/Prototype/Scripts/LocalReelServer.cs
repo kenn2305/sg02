@@ -79,13 +79,12 @@ public class LocalReelServer
 
     public JObject Start()
     {
-        if (hp > 0) lastMiss = -1;
         var o = Info();
         o["session_id"] = "offline";
         return o;
     }
 
-    public JObject Stop(long reel, double _)
+    public JObject Stop(long reel)
     {
         if (reel < 0 || reel >= reelCount) return Error("Invalid reel");
         if (done.Contains(reel)) return Error("This reel is already correct");

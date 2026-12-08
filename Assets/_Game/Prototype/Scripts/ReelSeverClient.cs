@@ -3,7 +3,6 @@ using System.Collections;
 using Newtonsoft.Json.Linq;
 using SaiGame.Services;
 using UnityEngine;
-using UnityEngine.InputSystem.LowLevel;
 
 public class ReelServerClient : MonoBehaviour
 {
@@ -67,9 +66,14 @@ public class ReelServerClient : MonoBehaviour
     public event Action<JObject> OnStopResult;
     public event Action<JObject> OnActionResult;
     public event Action<JObject> OnDebugResult;
+    // a stop or action did not go through: what is on screen may no longer match the server
+    public event Action OnFailed;
 
-    static double Now => Time.realtimeSinceStartupAsDouble;
-    public static double FromInputTime(double t) => t + (Now - InputState.currentTime);
+    void Fail(string _)
+    {
+        Waiting = false;
+        OnFailed?.Invoke();
+    }
 
     void Start()
     {
@@ -118,7 +122,7 @@ public class ReelServerClient : MonoBehaviour
             Waiting = false;
             Apply(o);
             OnStopResult?.Invoke(o);
-        }, _ => Waiting = false);
+        }, Fail);
 
         return true;
     }
@@ -154,7 +158,7 @@ public class ReelServerClient : MonoBehaviour
             Waiting = false;
             Apply(o);
             OnActionResult?.Invoke(o);
-        }, _ => Waiting = false);
+        }, Fail);
         return true;
     }
 
@@ -177,7 +181,7 @@ public class ReelServerClient : MonoBehaviour
     {
         if (script == debugScript) return local.Debug(p);
         if (script == actionScript) return local.Action((long)p["reel"], (string)p["action"]);
-        if (script == stopScript) return local.Stop((long)p["reel"], 0);
+        if (script == stopScript) return local.Stop((long)p["reel"]);
         if (script == setLevelScript) return local.SetLevel((long)p["level"]);
         return local.Start();
     }
@@ -239,7 +243,7 @@ public class ReelServerClient : MonoBehaviour
         string body = new JObject { ["payload"] = payload }.ToString();
         SaiServer.Instance.BattleScript.RunScript(script, body, json =>
         {
-            if (logResponses) Debug.Log($"[{script}] {json}");
+            if (logResponses && Debug.isDebugBuild) Debug.Log($"[{script}] {json}");
             var root = JObject.Parse(json);
             var output = (root["output"] as JObject) ?? root;
 

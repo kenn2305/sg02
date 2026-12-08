@@ -281,10 +281,13 @@ namespace SaiGame.Services
                         {
                             if (SaiServer.Instance != null && SaiServer.Instance.ShowDebug)
                                 Debug.LogError($"Auto-refresh failed: {error}");
+                            if (error != null && error.Contains(UnauthorizedResponseMarker)) this.ClearAuthData();
                         }
                     );
 
-                    yield break;
+                    // A failed refresh (network drop) is tried again; a successful one restarts this check.
+                    yield return new WaitForSecondsRealtime(45f);
+                    continue;
                 }
 
                 yield return new WaitForSecondsRealtime(1f);

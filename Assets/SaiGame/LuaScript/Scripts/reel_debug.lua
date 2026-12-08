@@ -39,8 +39,6 @@ if tonumber(payload.hp) then state.hp = clamp(tonumber(payload.hp), cfg.hp_max) 
 if tonumber(payload.tokens) then state.tokens = clamp(tonumber(payload.tokens), cfg.token_cap) end
 reel_config.apply_god(state, cfg)
 
-reel_config.sync_run_items(state, cfg, tokens_before, gold_before, output)
-
 -- spawn: turns the box in play into "special", "super", "boss" or "debuff"
 local spawn, first = payload.spawn, reel_config.next_reel(state)
 if first < state.reel_count and (spawn == "special" or spawn == "super" or spawn == "boss" or spawn == "debuff") then
@@ -59,5 +57,6 @@ reel_config.roll_bounce(state, cfg)
 
 local save_err = game.battle_session_update(sid, state)
 if save_err then output.error = "Cannot save session: " .. tostring(save_err); return end
+reel_config.sync_run_items(state, cfg, tokens_before, gold_before, output)
 
 reel_config.describe(state, cfg, output)
