@@ -18,7 +18,8 @@ public class ReelView
     static readonly MaterialPropertyBlock mpb = new();
     static readonly Dictionary<Material, Material> fadeCache = new();
 
-    public ReelView(GameObject prefab, Transform parent, Camera cam, Quaternion baseRot, int symbolShift = 0)
+    // drumFaces: for drums repainted with another number of pictures than the model has Sym_ markers
+    public ReelView(GameObject prefab, Transform parent, Camera cam, Quaternion baseRot, int symbolShift = 0, int drumFaces = 0)
     {
         this.symbolShift = symbolShift;
         root = Object.Instantiate(prefab, parent).transform;
@@ -30,6 +31,13 @@ public class ReelView
         if (faces < 2) faces = 8;
         angle0 = AngleX(drum.Find("Sym_0").localPosition);
         step = Mathf.DeltaAngle(angle0, AngleX(drum.Find("Sym_1").localPosition));
+        if (drumFaces > 0)
+        {
+            // the repainted drums share one layout (picture 0 at 180 degrees), whatever the old model had
+            faces = drumFaces;
+            angle0 = 180f;
+            step = -360f / drumFaces;
+        }
         front = AngleX(Quaternion.Inverse(drum.parent.rotation * drumBase) * -cam.transform.forward);
 
         int id = Shader.PropertyToID("_BaseColor");

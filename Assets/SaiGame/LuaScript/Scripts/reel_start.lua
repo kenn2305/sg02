@@ -4,7 +4,9 @@ require "reel_secret"
 local cfg = reel_config.settings()
 local now = ctx.timestamp
 
-local session_id = game.battle_session_current_id()
+-- The server expires a session 30 minutes after it was made, but scripts can still read and save it.
+-- payload.session_id names the last run, so it carries on instead of starting again at level 1.
+local session_id = game.battle_session_current_id() or payload.session_id
 local state = session_id and game.battle_session_get(session_id) or nil
 
 -- without this the rewards could be worked out from the time the run was made.

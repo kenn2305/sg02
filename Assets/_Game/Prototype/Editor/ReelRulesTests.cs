@@ -72,4 +72,127 @@ public class ReelRulesTests
         }
         Assert.Fail("no miss in 200 stops");
     }
+
+    static void Set(LocalReelServer s, string field, object value) =>
+        typeof(LocalReelServer).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance).SetValue(s, value);
+
+    [Test]
+    public void ASpecialOnADebuffBoxReplacesItForGood()
+    {
+        foreach (string action in new[] { "special_roll", "special_skip" })
+        {
+            var server = new LocalReelServer();
+            server.SetLevel(3);
+            server.Debug(new JObject { ["spawn"] = "debuff" });
+            Set(server, "specialReel", 0L);
+            Assert.AreEqual("used_special", (string)server.Action(0, action)["kinds"]["0"], action);
+        }
+    }
+
+    // misses box 1, then rerolls it with the given effects running; returns the answer to the reroll
+    static JObject Reroll(int poison, int haunted)
+    {
+        while (true)
+        {
+            var server = new LocalReelServer();
+            server.SetLevel(2);
+            if ((bool)server.Stop(0)["correct"]) continue;
+            Set(server, "poison", poison);
+            Set(server, "haunted", haunted);
+            server.Debug(new JObject { ["gold"] = 87 });
+            return server.Action(0, "reroll");
+        }
+    }
+
+    [Test]
+    public void PoisonTakesATwentiethOfTheGoldOnAReroll() => Assert.AreEqual(83, (int)Reroll(10, 0)["gold"]);
+
+    [Test]
+    public void HauntedTurnsSomeRerolledBoxes()
+    {
+        int mini = 0, boss = 0;
+        for (int n = 0; n < 4000; n++)
+        {
+            var o = Reroll(0, 10);
+            var kind = (string)o["haunted_turned"];
+            Assert.AreEqual(kind, (string)o["kinds"]["0"]);
+            if (kind == "debuff") mini++; else if (kind == "boss") boss++;
+        }
+        Assert.AreEqual(0.30, mini / 4000.0, 0.04);
+        Assert.AreEqual(0.05, boss / 4000.0, 0.02);
+    }
+
+    [Test]
+    public void TheJackpotIsRareOnBossAndMiniBossDrums()
+    {
+        foreach (string kind in new[] { "boss", "debuff" })
+        {
+            var seen = new System.Collections.Generic.Dictionary<string, int>();
+            for (int n = 0; n < 8000; n++)
+            {
+                var server = new LocalReelServer();
+                server.SetLevel(10);
+                server.Debug(new JObject { ["spawn"] = kind });
+                string effect = (string)server.Stop(0)["effect"]["effect"];
+                seen[effect] = seen.TryGetValue(effect, out int c) ? c + 1 : 1;
+            }
+            Assert.AreEqual(6, seen.Count, kind);
+            foreach (var pair in seen)
+                Assert.AreEqual(pair.Key == "win" ? 1200 : 1360, pair.Value, 140, kind + " " + pair.Key);   // 15% and 17% each
+        }
+    }
+
+    static LocalReelServer WithImposter(int hp, int tokens)
+    {
+        var server = new LocalReelServer();
+        server.SetLevel(2);
+        server.Debug(new JObject { ["gold"] = 100, ["hp"] = hp, ["tokens"] = tokens, ["spawn"] = "imposter" });
+        return server;
+    }
+
+    [Test]
+    public void ARolledImposterBitesAndASkippedOnePays()
+    {
+        var rolled = WithImposter(100, 0).Action(0, "special_roll");
+        Assert.AreEqual(80, (int)rolled["gold"]);
+        Assert.AreEqual(70, (int)rolled["hp"]);
+        Assert.AreEqual("used_imposter", (string)rolled["kinds"]["0"]);
+        var skipped = WithImposter(100, 0).Action(0, "special_skip");
+        Assert.AreEqual(110, (int)skipped["gold"]);
+        Assert.AreEqual(100, (int)skipped["hp"]);
+    }
+
+    [Test]
+    public void BoxCountsSplitsTheLevelByKind()
+    {
+        var kinds = JObject.Parse("{'1':'debuff','4':'boss','2':'used_super','3':'special'}");
+        var done = JObject.Parse("{'0':true,'1':true,'2':true}");
+        CollectionAssert.AreEqual(new[] { "NORMAL 5/6", "MINI BOSS 0/1", "BOSS 1/1", "SPECIAL 1/1", "SUPER 0/1" },
+            ReelCarousel.BoxCounts(10, kinds, done));
+    }
+
+    [Test]
+    public void DeeperLevelsHoldMoreBossesButKeepNormalBoxes()
+    {
+        double last = 0;
+        foreach (int level in new[] { 5, 10, 20, 40, 1000 })
+        {
+            var o = new LocalReelServer().SetLevel(level);
+            double hostile = ((JObject)o["kinds"]).Count / (double)(long)o["reel_count"];
+            Assert.GreaterOrEqual(hostile, last - 0.05, "level " + level);     // box counts are whole numbers
+            Assert.LessOrEqual(hostile, 0.70, "level " + level);
+            last = hostile;
+        }
+    }
+
+    [Test]
+    public void AFullBarSavesARunThatEndsWithNoMissedBox()
+    {
+        Assert.IsTrue((bool)WithImposter(20, 0).Action(0, "special_roll")["dead"]);
+        var server = WithImposter(20, 8);
+        Assert.IsFalse((bool)server.Action(0, "special_roll")["dead"]);
+        var saved = server.Action(1, "skip");
+        Assert.IsNull(saved["error"]);
+        Assert.AreEqual(50, (int)saved["hp"]);
+    }
 }

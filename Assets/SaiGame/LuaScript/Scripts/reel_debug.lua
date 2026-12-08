@@ -3,7 +3,7 @@ require "reel_config"
 -- testing only (God mode). Does nothing once reel_config.settings().debug is false.
 -- payload: session_id, and any of
 --   always_hit, always_bounce, endless_health, endless_tokens (true / false), hp, tokens, gold (numbers)
---   spawn: "special", "super", "boss" or "debuff" turns the box in play into that kind
+--   spawn: "special", "super", "imposter", "boss" or "debuff" turns the box in play into that kind
 --   special_rate, super_chance (0..1): overrides the chance a Special drops after a stop / is a Super
 
 local cfg = reel_config.settings()
@@ -39,9 +39,9 @@ if tonumber(payload.hp) then state.hp = clamp(tonumber(payload.hp), cfg.hp_max) 
 if tonumber(payload.tokens) then state.tokens = clamp(tonumber(payload.tokens), cfg.token_cap) end
 reel_config.apply_god(state, cfg)
 
--- spawn: turns the box in play into "special", "super", "boss" or "debuff"
+-- spawn: turns the box in play into "special", "super", "imposter", "boss" or "debuff"
 local spawn, first = payload.spawn, reel_config.next_reel(state)
-if first < state.reel_count and (spawn == "special" or spawn == "super" or spawn == "boss" or spawn == "debuff") then
+if first < state.reel_count and (spawn == "special" or spawn == "super" or spawn == "imposter" or spawn == "boss" or spawn == "debuff") then
     local k = reel_config.key(first)
     if state.special and state.special.reel == first then state.special = nil end
     if spawn == "boss" or spawn == "debuff" then
@@ -49,7 +49,7 @@ if first < state.reel_count and (spawn == "special" or spawn == "super" or spawn
         state.bounce_reel = nil
     else
         state.kinds[k] = nil
-        state.special = { reel = first, super = spawn == "super" }
+        state.special = { reel = first, super = spawn == "super", imposter = spawn == "imposter" }
         state.bounce_reel = nil      -- Special boxes never bounce
     end
 end

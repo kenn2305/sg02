@@ -26,7 +26,7 @@ local k = reel_config.key(reel)
 local kind = state.kinds[k]
 local tokens_before, gold_before = state.tokens, state.gold
 local bounced = state.bounce_reel == reel
-local symbol, correct, effect, ghost
+local symbol, correct, effect
 
 if kind == "debuff" or kind == "boss" then
     -- no target here: the drum picks an effect and the box counts as done
@@ -42,21 +42,12 @@ else
     correct = symbol == state.target
 end
 
--- Haunted: a Boss or Debuff box may have to be rolled once more (once per box); the miss costs no health
-if effect and effect.effect ~= "haunted" and state.haunted > 0 and not state.haunt_done[k]
-   and reel_config.chance(state) < cfg.haunt_chance then
-    state.haunt_done[k] = true
-    correct, ghost = false, true
-end
-
 if correct then
     state.done[k] = true
     state.correct = state.correct + 1
     state.last_miss = nil
     state.bounce_reel = nil
     if not effect then reel_config.add_tokens(state, cfg, 1) end
-elseif ghost then
-    state.last_miss = reel
 else
     state.hp = state.hp - cfg.miss_damage
     state.last_miss = reel
@@ -64,7 +55,9 @@ else
 end
 -- a rolled bouncing box shakes off one stop of the debuffs
 local cleansed = (bounced and not effect) and reel_config.cleanse(state, cfg.cleanse_bounce) or 0
--- Haunted counts down on every stop (not on the stop that just caught it)
+-- Imposter and Haunted count down on every stop (not on the stop that just caught them)
+local lurking = state.imposter > 0 and not (effect and effect.effect == "imposter")
+if lurking then state.imposter = state.imposter - 1 end
 if state.haunted > 0 and not (effect and effect.effect == "haunted") then state.haunted = state.haunted - 1 end
 -- Super Special: a token on every stop, hit or miss
 if state.rain > 0 then
@@ -74,15 +67,7 @@ end
 
 reel_config.apply_god(state, cfg)
 
--- out of health: a full bar can still save the run, otherwise start over
-local dead = false
-if state.hp <= 0 then
-    state.hp = 0
-    if state.tokens < cfg.token_cap then
-        dead = true
-        reel_config.lose_run(state, cfg)
-    end
-end
+local dead = reel_config.die_if_empty(state, cfg)
 
 local clear = not dead and state.correct >= state.reel_count
 if clear then
@@ -91,7 +76,7 @@ if clear then
 end
 if not dead and not clear then
     reel_config.roll_bounce(state, cfg)
-    reel_config.maybe_special(state, cfg, reel)
+    reel_config.maybe_special(state, cfg, reel, lurking)
 end
 
 local save_err = game.battle_session_update(sid, state)
@@ -103,7 +88,6 @@ output.symbol       = symbol
 output.hit          = bounced
 output.cleansed     = cleansed
 output.correct      = correct
-output.haunted_roll = ghost == true
 output.effect       = effect
 output.kind         = kind
 output.level_clear  = clear

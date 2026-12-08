@@ -24,6 +24,8 @@ public partial class ReelCarousel : MonoBehaviour
     [SerializeField] GameObject specialBox;
     [Tooltip("Super Special box")]
     [SerializeField] GameObject superBox;
+    [Tooltip("A fake Special after it was rolled or skipped")]
+    [SerializeField] GameObject imposterBox;
 
     [Header("Layout")]
     [Tooltip("Distance between two boxes (meters)")]
@@ -106,7 +108,7 @@ public partial class ReelCarousel : MonoBehaviour
 
     class Appear { public float start; public string kind; public int from; public bool hit; }
     readonly List<GameObject> models = new();
-    int[] normalIds, debuffIds, bossIds, specialIds, superIds;
+    int[] normalIds, debuffIds, bossIds, specialIds, superIds, imposterIds;
     ToyBurst burst;
     ToyNumber[] numbers;
     // boxes are solved in order: only the first unsolved one can be stopped
@@ -149,6 +151,7 @@ public partial class ReelCarousel : MonoBehaviour
         bossIds = Register(bossBoxes);
         specialIds = Register(specialBox != null ? new[] { specialBox } : null);
         superIds = Register(superBox != null ? new[] { superBox } : null);
+        imposterIds = Register(new[] { imposterBox != null ? imposterBox : specialBox });
         pool = new ReelView[Half * 2 + 1][];
         for (int k = 0; k < pool.Length; k++) pool[k] = new ReelView[models.Count];
         burst = new GameObject("ToyBurst").AddComponent<ToyBurst>();
@@ -207,8 +210,9 @@ public partial class ReelCarousel : MonoBehaviour
         {
             case "boss": set = bossIds; break;
             case "debuff": set = debuffIds; break;
-            case "super": set = superIds; break;
-            case "special": set = specialIds; break;
+            case "super": case "used_super": set = superIds; break;
+            case "special": case "used_special": set = specialIds; break;
+            case "used_imposter": set = imposterIds; break;
             default: set = normalIds; break;
         }
         ulong h = (ulong)i * 11400714819323198485UL ^ (ulong)levelNumber * 14029467366897019727UL;
@@ -216,18 +220,13 @@ public partial class ReelCarousel : MonoBehaviour
         return set[(int)((h >> 20) % (ulong)set.Length)];
     }
 
-    // a Special box the player has rolled keeps its look for the rest of the level
-    readonly Dictionary<long, string> keptKind = new Dictionary<long, string>();
-    string ShowKind(long i) => KindAt(i) ?? (keptKind.TryGetValue(i, out var k) ? k : null);
-
-    int ModelFor(long i) => ModelOf(i, ShowKind(i));
+    int ModelFor(long i) => ModelOf(i, KindAt(i));
 
     static int FacesOf(string kind)
     {
         switch (kind)
         {
-            case "boss": return 3;
-            case "debuff": case "special": case "super": return 5;
+            case "special": case "super": case "used_special": case "used_super": case "used_imposter": return 5;
             default: return 8;
         }
     }
@@ -238,7 +237,8 @@ public partial class ReelCarousel : MonoBehaviour
     ReelView ViewAt(int slot, int model)
     {
         var v = pool[slot][model];
-        if (v == null) v = pool[slot][model] = new ReelView(models[model], transform, cam, baseRot, Array.IndexOf(normalIds, model) >= 0 ? BakedShift : 0);
+        if (v == null) v = pool[slot][model] = new ReelView(models[model], transform, cam, baseRot, Array.IndexOf(normalIds, model) >= 0 ? BakedShift : 0,
+            Array.IndexOf(debuffIds, model) >= 0 || Array.IndexOf(bossIds, model) >= 0 ? 8 : 0);
         return v;
     }
 
@@ -254,7 +254,6 @@ public partial class ReelCarousel : MonoBehaviour
         levelNumber = client.Level;
         kinds = client.Kinds;
         appear.Clear();
-        keptKind.Clear();
         pendingSpecial = -1;
         levelCount = client.ReelCount;
         levelTarget = client.Target;
@@ -406,7 +405,8 @@ public partial class ReelCarousel : MonoBehaviour
     // a full bar passes a missed box, or a Debuff box in play
     bool CanUseTokens => !Blocked && !client.Waiting && client.TokenBarFull
                          && ((client.LastMiss >= 0 && client.LastMiss == frontier)
-                             || (KindAt(frontier) == "debuff" && Get(frontier).mode == ReelState.Mode.Spin));
+                             || (KindAt(frontier) == "debuff" && Get(frontier).mode == ReelState.Mode.Spin)
+                             || client.Hp <= 0);
 
     bool CanSkipSpecial => !Blocked && !client.Waiting && client.Hp > 0 && IsSpecialBox(view);
 
@@ -497,8 +497,10 @@ public partial class ReelCarousel : MonoBehaviour
             var r = pair.Value;
             if (!r.justLanded) continue;
             r.justLanded = false;
+            r.onLand?.Invoke();
+            r.onLand = null;
             if (r.mode == ReelState.Mode.Correct && pair.Key == view && !Loading)
-                burst.Play(transform.TransformPoint(new Vector3(0f, 0.2f, -1.7f)));
+                burst.Play(transform.TransformPoint(new Vector3(0f, 0.2f, -1.7f)), r.effect);
         }
     }
 
@@ -510,16 +512,17 @@ public partial class ReelCarousel : MonoBehaviour
         {
             var r = Get(pending);
             string kind = (string)o["kind"];
-            r.style = kind == "boss" ? ReelState.Style.Boss : kind == "debuff" ? ReelState.Style.Debuff : ReelState.Style.Normal;
+            bool won = effect != null && (string)effect["effect"] == "win";
+            r.style = won ? ReelState.Style.Normal : kind == "boss" ? ReelState.Style.Boss : kind == "debuff" ? ReelState.Style.Debuff : ReelState.Style.Normal;
+            r.effect = effect != null ? (string)effect["effect"] : null;
+            if (effect != null) r.onLand = () => ShowEffect(effect, kind == "boss");
             r.Land((int)o["symbol"], (bool)o["correct"]);
             if ((bool)o["correct"]) MarkSolved(pending);
         }
         pending = -1;
         bool dead = o["dead"] != null && (bool)o["dead"];
         if (dead) diedAt = Time.unscaledTime;
-        if (effect != null) ShowEffect(effect, (string)o["kind"] == "boss");
-        if (o["haunted_roll"] != null && (bool)o["haunted_roll"]) Say("HAUNTED! ROLL AGAIN", new Color(0.8f, 0.5f, 1f));
-        else if (Cleansed(o) > 0) Say("CLEANSE -" + Cleansed(o),new Color(0.6f, 0.95f, 0.3f));
+        if (Cleansed(o) > 0) Say("CLEANSE -" + Cleansed(o),new Color(0.6f, 0.95f, 0.3f));
         bool leaving = (bool)o["level_clear"] || dead;
         // a death goes through the same zoom as a level change, back to level 1
         if (leaving)
@@ -541,6 +544,8 @@ public partial class ReelCarousel : MonoBehaviour
         {
             case "reroll":
                 if (reels.TryGetValue(reel, out var r)) r.Respin();
+                var turned = (string)o["haunted_turned"];     // SyncState below swaps the model
+                if (turned != null) Say("HAUNTED! " + (turned == "boss" ? "BOSS" : "MINI BOSS"), new Color(0.8f, 0.5f, 1f));
                 break;
             case "skip":
                 PlaySolved(reel);
@@ -560,14 +565,22 @@ public partial class ReelCarousel : MonoBehaviour
                 pendingSpecial = -1;
                 if (box >= 0)
                 {
-                    keptKind[box] = KindAt(box);
-                    Get(box).Land((int)info["face"], true);
+                    if ((string)info["kind"] == "imposter") Reveal(box);
+                    else
+                    {
+                        var s = Get(box);
+                        // a Super token reward is a rain of its own
+                        s.effect = (string)info["kind"] == "tokens" && info["turns"] != null ? "rain" : (string)info["kind"];
+                        s.onLand = () => ShowReward(info);
+                        s.Land((int)info["face"], true);
+                    }
                     MarkSolved(box);
                 }
                 if (info["solved"] is JArray freed)
                     foreach (var b in freed) PlaySolved((long)b["box"] - 1);
-                ShowReward(info);
+                if (box < 0 || (string)info["kind"] == "imposter") ShowReward(info);      // otherwise when the drum lands
                 if (Cleansed(info) > 0) Say("CLEANSE -" + Cleansed(info),new Color(0.6f, 0.95f, 0.3f));
+                if (o["dead"] != null && (bool)o["dead"]) { diedAt = Time.unscaledTime; leaving = true; }
                 if (leaving)
                 {
                     clearedLevel = levelNumber;
@@ -578,13 +591,20 @@ public partial class ReelCarousel : MonoBehaviour
             case "special_skip":
                 long skipped = pendingSpecial;
                 pendingSpecial = -1;
+                var left = (JObject)o["special"];
+                bool fake = left["imposter"] != null && (bool)left["imposter"];
                 if (skipped >= 0)
                 {
-                    keptKind[skipped] = KindAt(skipped);
-                    Get(skipped).Land(0, true);      // the Special stops where it is and stays
+                    if (fake) Reveal(skipped);
+                    else
+                    {
+                        var s = Get(skipped);
+                        s.effect = null;
+                        s.Land(0, true);      // the Special stops where it is and stays
+                    }
                     MarkSolved(skipped);
                 }
-                Say("SKIP +" + (int)((JObject)o["special"])["gold"] + " GOLD", new Color(1f, 0.82f, 0.3f));
+                Say((fake ? "IMPOSTER DODGED +" : "SKIP +") + (int)left["gold"] + " GOLD", new Color(1f, 0.82f, 0.3f));
                 if (leaving)
                 {
                     clearedLevel = levelNumber;
@@ -596,11 +616,22 @@ public partial class ReelCarousel : MonoBehaviour
         if (!leaving) SyncState();
     }
 
+    const float BlastAt = 1.1f, BlastEnd = 1.9f;
+
+    // a fake Special does not celebrate: it shakes and bursts into the Imposter
+    void Reveal(long i)
+    {
+        Get(i).Freeze();
+        kinds[i.ToString()] = "used_imposter";     // also after a death, when the server's boxes are already new ones
+        appear[i] = new Appear { start = Time.time, kind = "reveal", from = ModelOf(i, "special") };
+    }
+
     // a box finished without being stopped: it jumps like a solved one
     void PlaySolved(long i)
     {
         var r = Get(i);
         r.style = ReelState.Style.Normal;
+        r.effect = null;
         r.SetDone(levelTarget);
         r.resultAt = Time.time;
         MarkSolved(i);
@@ -631,8 +662,8 @@ public partial class ReelCarousel : MonoBehaviour
             bool special = now == "special" || now == "super", wasSpecial = was == "special" || was == "super";
             // a Super Special bursts out of the box it replaces; a plain Special drops in
             string how = special && wasSpecial || now == "super" ? "explode" : special ? "drop" : now == "debuff" || now == "boss" ? "pop" : wasSpecial ? "vanish" : null;
-            if (how == "vanish" && keptKind.ContainsKey(i)) how = null;   // a rolled Special stays
-            if (how == "drop") Get(i).StartSpin();                        // it spins on arrival so it can be stopped
+            if (now != null && now.StartsWith("used_")) how = null;   // a rolled Special stays
+            if (special && how != null) Get(i).StartSpin();               // Special or Super: it spins on arrival, also on a finished box
             if (how != null) appear[i] = new Appear { start = Time.time, kind = how, from = ModelOf(i, was) };
         }
     }
@@ -652,8 +683,13 @@ public partial class ReelCarousel : MonoBehaviour
         bool landed = lastReel < 0 || !reels.TryGetValue(lastReel, out var r)
                       || r.mode == ReelState.Mode.Correct || r.mode == ReelState.Mode.Wrong;
         if (!landed) return;
+        // let an Imposter finish bursting (by time: the box may be off screen)
+        if (appear.TryGetValue(lastReel, out var blast) && blast.kind == "reveal" && Time.time - blast.start < BlastEnd) return;
         clearScheduled = true;
-        StartCoroutine(ChangeLevel(client.ContinueToNextLevel, levelDelay));
+        // a jackpot or a debuff on the last box gets to play out
+        float wait = lastReel >= 0 && reels.TryGetValue(lastReel, out var last) && last.effect != null
+            ? Mathf.Max(levelDelay, ReelAnim.SpanOf(last)) : levelDelay;
+        StartCoroutine(ChangeLevel(client.ContinueToNextLevel, wait));
     }
 
     // reads physical keys, so an input method editor cannot swallow the word
@@ -729,7 +765,7 @@ public partial class ReelCarousel : MonoBehaviour
             var pos = new Vector3(x * spacing, 0, d * d * sideDepth);
             float scale = Mathf.Lerp(1f, sideScale, near);
             if (i > frontier) bright *= 0.7f;
-            r.faces = FacesOf(ShowKind(i));
+            r.faces = FacesOf(KindAt(i));
             var pose = ReelAnim.Evaluate(r, Time.time);
             // a bouncing box hops until it is rolled, then settles smoothly
             bool hopping = client.BounceReel == i && r.mode == ReelState.Mode.Spin && !changingLevel && !appear.ContainsKey(i);
@@ -755,12 +791,13 @@ public partial class ReelCarousel : MonoBehaviour
                         }
                         break;
                     case "explode":  // the Special shakes harder and harder, then bursts into a Super Special
-                        if (t > 1.9f) appear.Remove(i);
-                        else if (t < 1.1f) { model = ap.from; ReelAnim.Rage(ref pose, t / 1.1f, Time.time); }
+                    case "reveal":   // ...or, in red, into an Imposter
+                        if (t > BlastEnd) appear.Remove(i);
+                        else if (t < BlastAt) { model = ap.from; ReelAnim.Rage(ref pose, t / BlastAt, Time.time, ap.kind == "reveal"); }
                         else
                         {
                             if (!ap.hit) { ap.hit = true; burst.Play(spot); Shake(0.7f, 0.2f); }
-                            ReelAnim.Pop(ref pose, t - 1.1f);
+                            ReelAnim.Pop(ref pose, t - BlastAt);
                         }
                         break;
                     case "vanish":   // a used Special shrinks away

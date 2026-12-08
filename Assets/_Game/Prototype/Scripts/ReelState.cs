@@ -18,6 +18,10 @@ public class ReelState
     // faces round the drum (8, or fewer for Special, Debuff and Boss boxes) and the look of the stop animation
     public int faces = 8;
     public Style style;
+    // "win" (jackpot) or a Mini boss debuff: it has its own animation; null otherwise
+    public string effect;
+    // run once when the drum comes to rest, so the news does not arrive before the face does
+    public Action onLand;
 
     double from, to;
     float t0, dur;
@@ -83,6 +87,15 @@ public class ReelState
     {
         mode = Mode.Wrong;
         resultAt = Time.time - 10f;
+    }
+
+    // done where it is, with no landing and no celebration (an Imposter is not a win)
+    public void Freeze()
+    {
+        offset = System.Math.Round(offset);
+        mode = Mode.Correct;
+        resultAt = -100f;
+        justLanded = false;
     }
 
     public void SetDone(int symbol)

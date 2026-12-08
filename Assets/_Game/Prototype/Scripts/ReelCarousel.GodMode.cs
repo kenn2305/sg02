@@ -56,6 +56,31 @@ public partial class ReelCarousel
         if (now && Time.time > autoWait) { autoWait = Time.time + 0.5f; Activate(SignButton.Action.Stop); }
     }
 
+    // boxes of each kind in the level, one "name left/all" each. A rolled Special still counts as its kind;
+    // an Imposter counts as Special, the server disguises it until it is rolled.
+    public static string[] BoxCounts(long reelCount, JObject kinds, JObject done)
+    {
+        string[] names = { "NORMAL", "MINI BOSS", "BOSS", "SPECIAL", "SUPER" };
+        var all = new long[5];
+        var gone = new long[5];
+        all[0] = reelCount;
+        if (kinds != null)
+            foreach (var p in kinds.Properties())
+            {
+                string kind = (string)p.Value;
+                int i = kind == "debuff" ? 1 : kind == "boss" ? 2 : kind == "super" || kind == "used_super" ? 4 : 3;
+                all[i]++;
+                all[0]--;
+                if (done?[p.Name] != null) gone[i]++;
+            }
+        if (done != null)
+            foreach (var p in done.Properties())
+                if (kinds?[p.Name] == null) gone[0]++;
+        var parts = new string[5];
+        for (int i = 0; i < 5; i++) parts[i] = $"{names[i]} {all[i] - gone[i]}/{all[i]}";
+        return parts;
+    }
+
     void Switch(string label, bool on, string field)
     {
         bool wanted = GUILayout.Toggle(on, label);
@@ -137,6 +162,7 @@ public partial class ReelCarousel
         GUILayout.BeginHorizontal();
         if (GUILayout.Button("Special")) client.SendDebug(new JObject { ["spawn"] = "special" });
         if (GUILayout.Button("Super")) client.SendDebug(new JObject { ["spawn"] = "super" });
+        if (GUILayout.Button("Imposter")) client.SendDebug(new JObject { ["spawn"] = "imposter" });
         GUILayout.EndHorizontal();
         GUILayout.BeginHorizontal();
         if (GUILayout.Button("Boss")) client.SendDebug(new JObject { ["spawn"] = "boss" });

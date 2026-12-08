@@ -21,13 +21,16 @@ function settings()
 
         -- box kinds
         debuff_from   = 3,     -- Debuff boxes start at this level
-        debuff_share  = 0.14,  -- share of a level's boxes that are Debuff boxes (at least one)
-        boss_every    = 5,     -- every box whose number is a multiple of this is a Boss box
-        special_start = 0.20,  -- chance after a stop that a Special box drops
-        special_step  = 0.01,  -- the chance falls this much each time a Special is rolled
-        special_floor = 0.01,  -- ...but never below this
+        hostile_share = 0.40,  -- share of a level's boxes that are Boss or Debuff boxes: Debuff boxes fill what the Bosses leave (at least one)...
+        hostile_growth = 0.015, -- ...plus this for every level after debuff_from...
+        hostile_share_max = 0.60, -- ...up to this
+        boss_every    = 5,     -- every box whose number is a multiple of this is a Boss box...
+        boss_late_from = 15,   -- ...and from this level on...
+        boss_every_late = 4,   -- ...every multiple of this one
+        hostile_max   = 0.70,  -- Boss and Debuff boxes never pass this share of a level, however they got there
+        special_chance = 0.20, -- chance after a stop that a Special box drops
         special_reach = 2,     -- a Special drops on a box this close to the one in play (both sides)
-        super_chance  = 0.05,  -- share of the Special drops that are Super Specials
+        super_chance  = 0.15,  -- share of the Special drops that are Super Specials
         special_on_debuff = 0.10, -- chance that Debuff boxes are allowed as a landing spot for a Special (never Boss boxes)
 
         -- gold (a currency item on the server, see gold_code; the run keeps the exact figure, which may go below 0)
@@ -49,17 +52,29 @@ function settings()
         complete_share       = 0.10,
         complete_share_super = 0.20,
 
+        -- Debuff and Boss drums have 8 faces: 5 effects and 3 symbols. A symbol pays instead of hurting.
+        win_chance    = 0.15,  -- chance that the drum lands on a symbol (the jackpot)
+        win_gold      = 5,     -- times the box's gold
+        win_tokens    = 3,
+        win_heal      = 0.10,  -- share of full health
+
         -- Debuff and Boss effects
         sword_damage  = 20,
         thief_share   = 0.10,  -- share of the gold Coin Thief steals
         skull_share   = 0.02,  -- share of the remaining boxes Skull turns into Debuff boxes (rounded up)
         poison_turns  = 10,
-        poison_cost   = 2,     -- gold lost on each reroll while poisoned
+        poison_share  = 0.05,  -- share of the gold lost on each reroll while poisoned
         cleanse_bounce = 1,    -- stops of Poison removed when a bouncing box is rolled
         cleanse_super  = 3,    -- ... when a Super Special is rolled
         boss_damage   = 0.30,  -- share of full health Red Sword takes
-        haunt_chance  = 0.30,  -- Haunted: chance that a Boss or Debuff box has to be rolled once more
-        haunted_turns = 10     -- stops Haunted lasts
+        haunt_debuff  = 0.30,  -- Haunted: chance that a rerolled box turns into a Debuff box...
+        haunt_boss    = 0.05,  -- ...or into a Boss box
+        haunted_turns = 10,    -- stops Haunted lasts
+        zombie_share  = 0.10,  -- share of the remaining boxes Zombie turns into Debuff boxes (rounded up)
+        imposter_turns  = 20,  -- stops during which a dropped Special may be an Imposter
+        imposter_chance = 0.30,
+        imposter_gold   = 0.20, -- share of the gold a rolled Imposter takes
+        imposter_damage = 0.30  -- share of full health a rolled Imposter takes
     }
 end
 
@@ -119,6 +134,13 @@ function next_reel(state)
     return n
 end
 
+-- how many more Boss or Debuff boxes this level can take
+function hostile_room(state, cfg)
+    local n = 0
+    for _, v in pairs(state.kinds) do if v == "boss" or v == "debuff" then n = n + 1 end end
+    return math.max(0, math.floor(state.reel_count * cfg.hostile_max) - n)
+end
+
 -- fills in fields that older sessions do not have yet
 function prepare(state, cfg, now)
     state.seed = state.seed or (now % 1000003)
@@ -128,9 +150,9 @@ function prepare(state, cfg, now)
     if type(state.hp) ~= "number" then state.hp = cfg.hp_max end
     if type(state.tokens) ~= "number" then state.tokens = 0 end
     if type(state.gold) ~= "number" then state.gold = 0 end
-    if type(state.haunt_done) ~= "table" then state.haunt_done = {} end
     if type(state.poison) ~= "number" then state.poison = 0 end
     if type(state.rain) ~= "number" then state.rain = 0 end
+    if type(state.imposter) ~= "number" then state.imposter = 0 end
     if type(state.haunted) ~= "number" then state.haunted = state.haunted == true and cfg.haunted_turns or 0 end
     if type(state.kinds) ~= "table" and state.level and state.reel_count then build_kinds(state, cfg) end
 end
@@ -177,16 +199,17 @@ function window(state, cfg)
 end
 
 -- a Special drops on one of the visible boxes, done or not; never on a Boss box, and only rarely on a Debuff box
-function place_special(state, cfg, super, avoid)
+function place_special(state, cfg, super, avoid, imposter)
     local lo, hi = window(state, cfg)
     local on_debuff = chance(state) < cfg.special_on_debuff
     local pool = {}
     for i = lo, hi do
         local kind = state.kinds[key(i)]
-        if i ~= state.bounce_reel and i ~= avoid and (kind == nil or (kind == "debuff" and on_debuff)) then pool[#pool + 1] = i end   -- never on the bouncing box
+        local free = kind == nil or kind == "used_special" or kind == "used_super" or kind == "used_imposter"
+        if i ~= state.bounce_reel and i ~= avoid and (free or (kind == "debuff" and on_debuff)) then pool[#pool + 1] = i end   -- never on the bouncing box
     end
     if #pool == 0 then return false end
-    state.special = { reel = pool[rand(state, 1, #pool)], super = super == true }
+    state.special = { reel = pool[rand(state, 1, #pool)], super = super == true, imposter = imposter == true }
     return true
 end
 
@@ -195,12 +218,15 @@ function build_kinds(state, cfg)
     local n = state.reel_count
     local held = state.special
     state.kinds, state.special = {}, nil
-    -- every box whose number (1-based) is a multiple of boss_every is a Boss; short levels may have none
+    -- every box whose number (1-based) is a multiple of the gap is a Boss; short levels may have none
+    local gap = state.level >= cfg.boss_late_from and cfg.boss_every_late or cfg.boss_every
     for i = 0, n - 1 do
-        if (i + 1) % cfg.boss_every == 0 then state.kinds[key(i)] = "boss" end
+        if (i + 1) % gap == 0 then state.kinds[key(i)] = "boss" end
     end
     if state.level >= cfg.debuff_from then
-        local want = math.max(1, math.ceil(n * cfg.debuff_share))
+        local share = math.min(cfg.hostile_share_max, cfg.hostile_share + cfg.hostile_growth * (state.level - cfg.debuff_from))
+        local bosses = math.floor(n / gap)
+        local want = math.min(math.max(1, math.ceil(n * share) - bosses), hostile_room(state, cfg))
         local pool = {}
         for i = 0, n - 1 do if state.kinds[key(i)] ~= "boss" then pool[#pool + 1] = i end end
         for _ = 1, math.min(want, #pool) do
@@ -209,7 +235,7 @@ function build_kinds(state, cfg)
             table.remove(pool, at)
         end
     end
-    if held then place_special(state, cfg, held.super) end
+    if held then place_special(state, cfg, held.super, nil, held.imposter) end
 end
 
 -- boxes in a level: 2 per level up to level 5, then it grows slowly (10 at level 5, 14 at 10, 18 at 20, 22 at 40)
@@ -225,15 +251,15 @@ function go_to_level(state, level, cfg)
     state.done, state.correct = {}, 0
     state.last_miss  = nil
     state.bounce_reel = nil
-    state.haunt_done = {}      -- Poison, Rain and Haunted carry over to the next level
+                               -- Poison, Rain, Haunted and Imposter carry over to the next level
     build_kinds(state, cfg)
 end
 
 -- losing a run costs everything: gold, tokens, effects and the Special chance
 function lose_run(state, cfg)
     state.hp, state.tokens, state.gold = cfg.hp_max, 0, 0
-    state.poison, state.rain, state.haunted = 0, 0, 0
-    state.special, state.special_rate = nil, nil
+    state.poison, state.rain, state.haunted, state.imposter = 0, 0, 0, 0
+    state.special = nil
     go_to_level(state, 1, cfg)
 end
 
@@ -253,23 +279,35 @@ function roll_bounce(state, cfg)
     end
 end
 
--- takes up to n stops off the running turn-based debuffs (Poison first, then Haunted); returns how many went
+-- takes up to n stops off the running turn-based debuffs (Poison, then Haunted, then Imposter); returns how many went
 function cleanse(state, n)
     local cut = math.min(n, state.poison)
     state.poison = state.poison - cut
     local more = math.min(n - cut, state.haunted)
     state.haunted = state.haunted - more
-    return cut + more
+    local last = math.min(n - cut - more, state.imposter)
+    state.imposter = state.imposter - last
+    return cut + more + last
 end
 
--- after a stop: maybe a Special box drops, one at a time; super_chance of the drops are Super Specials
+-- after a stop: maybe a Special box drops, one at a time; super_chance of the drops are Super Specials.
+-- While Imposter lurks, some drops are fakes that look like a plain Special.
 -- `stopped` is the box that was just stopped: a Special never drops on it
-function maybe_special(state, cfg, stopped)
+function maybe_special(state, cfg, stopped, lurking)
     if state.special ~= nil then return end
-    local rate = god_value(state, cfg, "special_rate", math.max(cfg.special_floor, state.special_rate or cfg.special_start))
-    if chance(state) < rate then
-        place_special(state, cfg, chance(state) < god_value(state, cfg, "super_chance", cfg.super_chance), stopped)
-    end
+    if chance(state) >= god_value(state, cfg, "special_rate", cfg.special_chance) then return end
+    local imposter = lurking and chance(state) < cfg.imposter_chance
+    local super = not imposter and chance(state) < god_value(state, cfg, "super_chance", cfg.super_chance)
+    place_special(state, cfg, super, stopped, imposter)
+end
+
+-- out of health: a full bar can still save the run, otherwise start over. Returns true when the run is lost.
+function die_if_empty(state, cfg)
+    if state.hp > 0 then return false end
+    state.hp = 0
+    if state.tokens >= cfg.token_cap then return false end
+    lose_run(state, cfg)
+    return true
 end
 
 -- solves up to `want` random unfinished boxes at once (any kind, never the Special being rolled); returns them in box order
@@ -306,6 +344,13 @@ function special_roll(state, cfg)
     local face = pick(state, sp.super and cfg.reward_weights_super or cfg.reward_weights)
     local mult = sp.super and 2 or 1
     local info = { face = face, kind = ({ "gold", "pack", "heal", "tokens", "complete" })[face + 1] }
+    if sp.imposter then
+        -- the drum lands on a reward, but there is none: the fake bites back
+        local take = state.gold > 0 and math.floor(state.gold * cfg.imposter_gold) or 0
+        local dmg = math.ceil(cfg.hp_max * cfg.imposter_damage)
+        state.gold, state.hp = state.gold - take, state.hp - dmg
+        return { face = face, kind = "imposter", gold = -take, hp = -dmg }
+    end
     if face == 0 then
         info.gold = cfg.gold_roll * mult
     elseif face == 1 then
@@ -330,6 +375,13 @@ function special_roll(state, cfg)
     return info
 end
 
+-- a rolled or skipped Special has replaced its box for good, whatever was there before
+function use_special(state)
+    local sp = state.special
+    state.kinds[key(sp.reel)] = sp.imposter and "used_imposter" or sp.super and "used_super" or "used_special"
+    state.special = nil
+end
+
 -- skips the Special box: a little gold and maybe a token
 function special_skip(state, cfg)
     local mult = state.special.super and 2 or 1
@@ -344,15 +396,15 @@ end
 
 -- ---------------------------------------------------------------- Debuff and Boss boxes
 
--- Skull: some of the remaining boxes turn into Debuff boxes
-function skull(state, cfg)
+-- Skull and Zombie: a share of the remaining boxes turns into Debuff boxes
+function infect(state, cfg, share)
     local pool, first = {}, next_reel(state)
     for i = first + 1, state.reel_count - 1 do
         local k = key(i)
         if not state.done[k] and state.kinds[k] == nil
            and not (state.special and state.special.reel == i) then pool[#pool + 1] = k end
     end
-    local want = math.ceil((state.reel_count - first - 1) * cfg.skull_share)
+    local want = math.min(math.ceil((state.reel_count - first - 1) * share), hostile_room(state, cfg))
     local turned = 0
     for _ = 1, math.min(want, #pool) do
         local at = rand(state, 1, #pool)
@@ -363,15 +415,24 @@ function skull(state, cfg)
     return turned
 end
 
--- rolls a Debuff or Boss box: the drum picks the effect. Returns the face and what happened.
+-- rolls a Debuff or Boss box: the drum has 8 faces, the effects first and then the winning symbols.
+-- Returns the face and what happened.
 function apply_effect(state, cfg, kind)
     -- faces of the drums (a library may only define functions, so these are not top-level)
-    local list = kind == "boss" and { "red_sword", "card_collector", "haunted" }
+    local list = kind == "boss" and { "red_sword", "card_collector", "haunted", "zombie", "imposter" }
         or { "sword", "coin_thief", "card_lock", "skull", "poison" }
-    local face = rand(state, 1, #list) - 1
-    local name = list[face + 1]
+    local face
+    if chance(state) < cfg.win_chance then face = 5 + rand(state, 0, 2) else face = rand(state, 0, 4) end
+    local name = list[face + 1] or "win"
     local info = { face = face, effect = name }
-    if name == "sword" then
+    info.paid = kind == "boss" and cfg.gold_boss or cfg.gold_debuff
+    if name == "win" then
+        info.paid = info.paid * cfg.win_gold
+        info.hp = math.min(cfg.hp_max - state.hp, math.ceil(cfg.hp_max * cfg.win_heal))
+        info.tokens = cfg.win_tokens
+        state.hp = state.hp + info.hp
+        add_tokens(state, cfg, cfg.win_tokens)
+    elseif name == "sword" then
         state.hp = state.hp - cfg.sword_damage
         info.hp = -cfg.sword_damage
     elseif name == "coin_thief" then
@@ -379,7 +440,9 @@ function apply_effect(state, cfg, kind)
         state.gold = state.gold - take
         info.gold = -take
     elseif name == "skull" then
-        info.boxes = skull(state, cfg)
+        info.boxes = infect(state, cfg, cfg.skull_share)
+    elseif name == "zombie" then
+        info.boxes = infect(state, cfg, cfg.zombie_share)
     elseif name == "poison" then
         state.poison = cfg.poison_turns
         info.turns = cfg.poison_turns
@@ -391,10 +454,24 @@ function apply_effect(state, cfg, kind)
     elseif name == "haunted" then
         state.haunted = cfg.haunted_turns
         info.turns = cfg.haunted_turns
+    elseif name == "imposter" then
+        state.imposter = cfg.imposter_turns
+        info.turns = cfg.imposter_turns
     end
-    info.paid = kind == "boss" and cfg.gold_boss or cfg.gold_debuff
     state.gold = state.gold + info.paid
     return info
+end
+
+-- Haunted: a rerolled box may turn into a Boss or Debuff box; returns the new kind
+function haunt(state, cfg, reel)
+    if state.haunted <= 0 or state.kinds[key(reel)] ~= nil or (state.special and state.special.reel == reel) then return nil end
+    if hostile_room(state, cfg) <= 0 then return nil end
+    local r = chance(state)
+    local kind = nil
+    if r < cfg.haunt_boss then kind = "boss"
+    elseif r < cfg.haunt_boss + cfg.haunt_debuff then kind = "debuff" end
+    if kind then state.kinds[key(reel)] = kind end
+    return kind
 end
 
 -- the fields every reel script sends back
@@ -411,6 +488,7 @@ function describe(state, cfg, out)
     out.poison      = state.poison
     out.rain        = state.rain
     out.haunted     = state.haunted
+    out.imposter    = state.imposter
     out.last_miss   = state.last_miss
     out.done        = state.done
     out.kinds       = {}
@@ -422,7 +500,7 @@ function describe(state, cfg, out)
         bounce = god(state, cfg, "bounce"),
         health = god(state, cfg, "health"),
         tokens = god(state, cfg, "tokens"),
-        special_rate = god_value(state, cfg, "special_rate", math.max(cfg.special_floor, state.special_rate or cfg.special_start)),
+        special_rate = god_value(state, cfg, "special_rate", cfg.special_chance),
         super_chance = god_value(state, cfg, "super_chance", cfg.super_chance)
     }
 end

@@ -221,6 +221,7 @@ MonoBehaviour:
   - {fileID: 611901258607207801, guid: 6857cf6522f5a8041880e93b02b2d1b3, type: 3}
   specialBox: {fileID: 1576644555150408315, guid: c24109e12ecfd7c4ab88830276d1fbb1, type: 3}
   superBox: {fileID: 517130630218080701, guid: 06d5c65ee895bba46ad84839bf8ad10c, type: 3}
+  imposterBox: {fileID: 3013238109718166570, guid: 6bfc61b20d0e71647b2aa95fe20e7c5e, type: 3}
   spacing: 3.2
   sideDepth: 0.35
   sideYaw: -12

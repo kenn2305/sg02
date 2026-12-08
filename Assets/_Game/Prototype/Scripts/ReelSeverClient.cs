@@ -40,7 +40,7 @@ public class ReelServerClient : MonoBehaviour
     public long ReelCount { get; private set; }
     public int Target { get; private set; }
     public JObject Done { get; private set; }
-    // box kinds from the server: box number (from 0) -> "special", "super", "debuff" or "boss"; missing means a normal box
+    // box kinds from the server: box number (from 0) -> "special", "super", "debuff", "boss", or "used_special" / "used_super" / "used_imposter" after one was rolled; missing means a normal box
     public JObject Kinds { get; private set; }
     public string KindOf(long reel) => (string)Kinds?[reel.ToString()];
     public bool Ready { get; private set; }
@@ -59,6 +59,7 @@ public class ReelServerClient : MonoBehaviour
     public int Poison { get; private set; }
     public int Rain { get; private set; }
     public int Haunted { get; private set; }
+    public int Imposter { get; private set; }
     // the box the server counts as missed and not yet rerolled, -1 if none
     public long LastMiss { get; private set; } = -1;
 
@@ -86,9 +87,18 @@ public class ReelServerClient : MonoBehaviour
             }
             local = new LocalReelServer();
             Debug.Log("[reel] Offline prototype mode: nothing is sent to the server");
+            StartLevel();
+            return;
         }
 
-        StartLevel();
+        // the server expires a session after 30 minutes: look up the last one so reel_start can carry its run on
+        Waiting = true;
+        SaiServer.Instance.BattleSessions.GetSessions(1, 0, r =>
+        {
+            // a run that was ended on purpose is not picked up again
+            if (r.sessions != null && r.sessions.Length > 0 && r.sessions[0].status != "ended") SessionId = r.sessions[0].id;
+            StartLevel();
+        }, err => { Waiting = false; Debug.LogError($"[reel] Cannot look up the last run: {err}"); });
     }
 
     public bool ContinueToNextLevel()
@@ -101,7 +111,9 @@ public class ReelServerClient : MonoBehaviour
     void StartLevel()
     {
         Waiting = true;
-        Run(startScripts, new JObject(), o =>
+        var p = new JObject();
+        if (SessionId != null) p["session_id"] = SessionId;
+        Run(startScripts, p, o =>
         {
             Waiting = false;
             SessionId = (string)o["session_id"];
@@ -210,6 +222,7 @@ public class ReelServerClient : MonoBehaviour
         if (o["poison"] != null) Poison = (int)o["poison"];
         if (o["rain"] != null) Rain = (int)o["rain"];
         if (o["haunted"] != null) Haunted = (int)o["haunted"];
+        if (o["imposter"] != null) Imposter = (int)o["imposter"];
         if (o["done"] is JObject done) Done = done;
         if (o["kinds"] != null) Kinds = o["kinds"] as JObject;
         if (o["debug"] != null) DebugAllowed = (bool)o["debug"];

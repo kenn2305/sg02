@@ -36,6 +36,11 @@ public partial class ReelCarousel
 
     void ShowReward(JObject info)
     {
+        if ((string)info["kind"] == "imposter")
+        {
+            Say("IMPOSTER!  -" + -(int)info["gold"] + " GOLD  -" + -(int)info["hp"] + " HEALTH", new Color(1f, 0.3f, 0.25f), 4f);
+            return;      // the screen shakes when the box bursts
+        }
         string head = (bool)info["super"] ? "SUPER " : "";
         string text;
         switch ((string)info["kind"])
@@ -47,24 +52,117 @@ public partial class ReelCarousel
             default: text = SolvedText(info["solved"] as JArray); break;
         }
         Say(head + text, new Color(1f, 0.82f, 0.3f), 3.2f);
+        string reward = (string)info["kind"] == "tokens" && info["turns"] != null ? "rain" : (string)info["kind"];
+        Flash(reward, ColorOf(reward));
+    }
+
+    static Color ColorOf(string effect)
+    {
+        switch (effect)
+        {
+            case "sword": case "red_sword": return new Color(0.9f, 0.05f, 0.05f);
+            case "coin_thief": return new Color(0.7f, 0.55f, 0.1f);
+            case "card_lock": return new Color(0.35f, 0.45f, 0.7f);
+            case "skull": return new Color(0.85f, 0.85f, 0.8f);
+            case "poison": return new Color(0.3f, 0.8f, 0.1f);
+            case "card_collector": return new Color(0.45f, 0f, 0.25f);
+            case "haunted": return new Color(0.35f, 0.4f, 0.95f);
+            case "zombie": return new Color(0.25f, 0.45f, 0.05f);
+            case "imposter": return new Color(0.6f, 0f, 0f);
+            case "heal": return new Color(0.2f, 0.85f, 0.4f);
+            case "pack": case "complete": case "rain": return new Color(0.2f, 0.55f, 1f);
+            default: return new Color(1f, 0.8f, 0.2f);
+        }
+    }
+
+    // the colour that washes over the screen, and when it started
+    Color flashColor;
+    float flashAt = -100f, jackpotAt = -100f;
+    string flashEffect;
+
+    void Flash(string effect, Color color)
+    {
+        flashEffect = effect;
+        flashColor = color;
+        flashAt = Time.unscaledTime;
+    }
+
+    void DrawFlash()
+    {
+        float t = Time.unscaledTime - flashAt;
+        if (t < 0.9f)
+        {
+            var old = GUI.color;
+            var c = flashColor;
+            c.a = 0.32f * (1f - t / 0.9f) * Lit;
+            GUI.color = c;
+            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+            if (flashEffect == "sword") DrawCut(t, -28f);     // the cut across the screen
+            if (flashEffect == "red_sword") { DrawCut(t, -28f); DrawCut(t - 0.45f, 28f); }
+            GUI.color = old;
+        }
+        if (flashEffect == "imposter" && t < 1.7f)     // torn lines, as on a broken screen
+        {
+            var old = GUI.color;
+            int step = (int)(t * 15f);
+            for (int i = 0; i < 5; i++)
+            {
+                float y = Mathf.Repeat(Mathf.Sin((step * 7 + i) * 91.7f) * 437.5f, 1f) * Screen.height;
+                GUI.color = new Color(i % 2 == 0 ? 0.9f : 0f, 0f, 0f, 0.6f * Lit);
+                GUI.DrawTexture(new Rect(0f, y, Screen.width, (6f + i * 5f) * Unit), Texture2D.whiteTexture);
+            }
+            GUI.color = old;
+        }
+        float j = Time.unscaledTime - jackpotAt;
+        if (j < 2.2f)
+        {
+            float size = 120f * Unit * Mathf.Min(1f, j * 6f) * (1f + 0.1f * Mathf.Sin(j * 18f));
+            var gold = Color.Lerp(new Color(1f, 0.82f, 0.2f), Color.white, 0.5f + 0.5f * Mathf.Sin(j * 25f));
+            gold.a = Mathf.Clamp01((2.2f - j) * 3f) * Lit;
+            ToyFont.Draw("JACKPOT!", new Vector2(Screen.width * 0.5f, Screen.height * 0.34f), size, gold, Screen.width * 0.9f);
+        }
+    }
+
+    void DrawCut(float t, float angle)
+    {
+        if (t < 0f || t >= 0.35f) return;
+        var matrix = GUI.matrix;
+        var middle = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+        GUIUtility.RotateAroundPivot(angle, middle);
+        float length = Screen.width * 1.2f * Mathf.Clamp01(t / 0.12f), thick = 22f * Unit * (1f - t / 0.35f);
+        GUI.color = new Color(1f, 0.95f, 0.9f, Lit);
+        GUI.DrawTexture(new Rect(middle.x - Screen.width * 0.6f, middle.y - thick * 0.5f, length, thick), Texture2D.whiteTexture);
+        GUI.matrix = matrix;
     }
 
     void ShowEffect(JObject e, bool boss)
     {
+        if ((string)e["effect"] == "win")
+        {
+            Say("+" + (int)e["paid"] + " GOLD  +" + (int)e["tokens"] + " TOKENS  +" + (int)e["hp"] + " HEALTH", new Color(1f, 0.82f, 0.3f), 3.6f);
+            jackpotAt = Time.unscaledTime;
+            Flash("win", new Color(1f, 0.8f, 0.2f));
+            Shake(1.1f, 0.06f);
+            return;
+        }
         string text;
         switch ((string)e["effect"])
         {
             case "sword": text = "SWORD  -" + -(int)e["hp"] + " HEALTH"; break;
             case "coin_thief": text = "COIN THIEF  -" + -(int)e["gold"] + " GOLD"; break;
             case "card_lock": text = "CARD LOCK  NO CARDS YET"; break;
-            case "skull": text = "SKULL  " + (int)e["boxes"] + " MORE DEBUFF BOXES"; break;
+            case "skull": text = "SKULL  " + (int)e["boxes"] + " MORE MINI BOSSES"; break;
             case "poison": text = "POISON  REROLLS COST GOLD"; break;
             case "red_sword": text = "RED SWORD  -" + -(int)e["hp"] + " HEALTH"; break;
             case "card_collector": text = "CARD COLLECTOR  -" + -(int)e["hp"] + " HEALTH"; break;
-            default: text = "HAUNTED BOX  BOXES MAY ASK AGAIN"; break;
+            case "zombie": text = "ZOMBIE  " + (int)e["boxes"] + " MORE MINI BOSSES"; break;
+            case "imposter": text = "IMPOSTER  SOME SPECIALS ARE FAKE"; break;
+            default: text = "HAUNTED BOX  REROLLS MAY CALL A BOSS"; break;
         }
         Say(text, boss ? new Color(1f, 0.3f, 0.25f) : new Color(0.85f, 0.55f, 1f), boss ? 4.2f : 3f);
         Shake(boss ? 1.3f : 0.6f, boss ? 0.16f : 0.07f);
+        string name = (string)e["effect"];
+        Flash(name, ColorOf(name));
     }
 
     void OnGUI()
@@ -108,6 +206,7 @@ public partial class ReelCarousel
 
     void DrawMessages()
     {
+        DrawFlash();
         DrawLabels();
         float cx = Screen.width * 0.5f, wide = Screen.width * 0.9f;
         var red = new Color(1f, 0.35f, 0.28f);
@@ -130,7 +229,18 @@ public partial class ReelCarousel
             float sy = Screen.height * 0.37f, step = 30f * Unit, sx = Screen.width * 0.1f;
             if (client.Poison > 0) { ToyFont.Draw("POISON " + client.Poison, new Vector2(sx, sy), 24f * Unit, Dimmed(new Color(0.6f, 0.95f, 0.3f))); sy += step; }
             if (client.Haunted > 0) { ToyFont.Draw("HAUNTED " + client.Haunted,new Vector2(sx, sy), 24f * Unit, Dimmed(new Color(0.8f, 0.5f, 1f))); sy += step; }
+            if (client.Imposter > 0) { ToyFont.Draw("IMPOSTER " + client.Imposter, new Vector2(sx, sy), 24f * Unit, Dimmed(new Color(1f, 0.35f, 0.28f))); sy += step; }
             if (client.Rain > 0) ToyFont.Draw("RAIN " + client.Rain, new Vector2(sx, sy), 24f * Unit, Dimmed(new Color(1f, 0.82f, 0.3f)));
+        }
+        // testing: boxes of each kind, left / in the level (editor and development builds)
+        if (!PadOpen && !changingLevel && Count > 0 && GodAllowed)
+        {
+            float by = Screen.height * 0.27f;
+            foreach (var line in BoxCounts(client.ReelCount, client.Kinds, client.Done))
+            {
+                ToyFont.Draw(line, new Vector2(Screen.width * 0.9f, by), 22f * Unit, Dimmed(new Color(0.9f, 0.85f, 0.7f)));
+                by += 28f * Unit;
+            }
         }
         if (client.Offline && !PadOpen)
             ToyFont.Draw("OFFLINE", new Vector2(56f * Unit, Screen.height - 20f * Unit), 22f * Unit, Dimmed(new Color(0.75f, 0.7f, 0.6f)));
