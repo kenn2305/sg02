@@ -58,3 +58,11 @@ crashlytics-build.properties
 # OS
 .DS_Store
 Thumbs.db
+
+# report model file, over GitHub's 100 MB limit
+/Docs/BaoCao/*.blend
+
+# local test captures and Blender backups
+/Assets/Screenshots/
+/Assets/Screenshots.meta
+*.blend1

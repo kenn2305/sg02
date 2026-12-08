@@ -4,6 +4,7 @@ using UnityEngine;
 public class ReelState
 {
     public enum Mode { Spin, Slow, Landing, Correct, Wrong }
+    public enum Style { Normal, Debuff, Boss }
 
     public Mode mode = Mode.Spin;
     public double offset;
@@ -12,6 +13,11 @@ public class ReelState
     public int result = -1;
     public float resultAt = -100f, respinAt = -100f;
     public bool justLanded;
+    // how much of the bounce hop is still shown (fades out when the box is stopped)
+    public float bounceWeight;
+    // faces round the drum (8, or fewer for Special, Debuff and Boss boxes) and the look of the stop animation
+    public int faces = 8;
+    public Style style;
 
     double from, to;
     float t0, dur;
@@ -56,11 +62,14 @@ public class ReelState
         landCorrect = correct;
         from = offset;
         long b = (long)System.Math.Floor(offset) + 2;
-        to = b + Mod(symbol - phase - b, 8);
+        to = b + Mod(symbol - phase - b, faces);
         dur = Mathf.Clamp(3f * (float)(to - from) / Mathf.Max(speed, 0.5f), 0.35f, 1.6f);
         t0 = Time.time;
         mode = Mode.Landing;
     }
+
+    // a finished box that is rolled again (a Special box)
+    public void StartSpin() => mode = Mode.Spin;
 
     public void Respin()
     {
@@ -79,7 +88,7 @@ public class ReelState
     public void SetDone(int symbol)
     {
         result = symbol;
-        offset = Mod(symbol - phase, 8);
+        offset = Mod(symbol - phase, faces);
         mode = Mode.Correct;
     }
 

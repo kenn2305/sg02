@@ -11,6 +11,7 @@ public partial class ReelCarousel
     string levelInput = "", reelInput = "";
     float autoWait;
     Vector2 godScroll;
+    float rateSlider = -1f, superSlider, sentRate, sentSuper;     // rateSlider < 0: not taken from the server yet
 
     bool GodAllowed => cheats && (Application.isEditor || Debug.isDebugBuild);
 
@@ -50,10 +51,9 @@ public partial class ReelCarousel
         }
 
         if (r.mode != ReelState.Mode.Spin || view != frontier || client.Hp <= 0) return;
-        bool now = CueShowing(r) && client.Elapsed - client.CueAt > 0.05;
-        // auto play does not wait for a shake that is not coming
-        if (!now && autoPlay) now = client.CueAt < 0 ? client.Elapsed > 0.8 : client.Elapsed > client.CueAt + client.CueWindow + 0.3;
-        if (now) Activate(SignButton.Action.Stop, Time.realtimeSinceStartupAsDouble);
+        // a bouncing box is a sure hit; auto play does not wait for one
+        bool now = client.BounceReel == frontier || autoPlay;
+        if (now && Time.time > autoWait) { autoWait = Time.time + 0.5f; Activate(SignButton.Action.Stop, 0); }
     }
 
     void Switch(string label, bool on, string field)
@@ -74,12 +74,11 @@ public partial class ReelCarousel
         GUILayout.BeginArea(area, GUI.skin.box);
         godScroll = GUILayout.BeginScrollView(godScroll);
         GUILayout.Label("GOD MODE  (F1 để đóng)  -  " + (client.Offline ? "OFFLINE" : "SERVER THẬT"));
-        string cue = client.CueAt < 0 ? "lượt này không nảy"
-                   : client.Elapsed < client.CueAt ? $"nảy sau {client.CueAt - client.Elapsed:0.0}s" : "đã qua nhịp nảy";
-        GUILayout.Label($"Level {levelNumber}  hộp {view + 1}/{Count}  HP {client.Hp}  token {client.Tokens}/{client.TokenCap}\n{cue}");
+        string bounce = client.BounceReel < 0 ? "chưa có hộp nảy" : $"hộp {client.BounceReel + 1} đang nảy (chắc chắn trúng)";
+        GUILayout.Label($"Level {levelNumber}  hộp {view + 1}/{Count}  HP {client.Hp}  token {client.Tokens}/{client.TokenCap}  vàng {client.Gold}\n{bounce}");
 
         GUILayout.Space(4);
-        autoCue = GUILayout.Toggle(autoCue, " Tự bấm đúng lúc hộp nảy");
+        autoCue = GUILayout.Toggle(autoCue, " Tự bấm khi hộp nảy");
         autoPlay = GUILayout.Toggle(autoPlay, " Tự chơi (stop, reroll, skip)");
         autoLevel = GUILayout.Toggle(autoLevel, " Tự qua màn liên tục");
         if (GUILayout.Button("Qua màn ngay")) SkipLevel();
@@ -102,7 +101,7 @@ public partial class ReelCarousel
         GUILayout.Label(allowed ? "Máu, token, may mắn:" : "Server đã tắt debug (reel_config.debug = false)");
         GUI.enabled = allowed && !client.Waiting;
         Switch(" Luôn trúng", client.GodHit, "always_hit");
-        Switch(" Lượt nào cũng nảy", client.GodCue, "always_cue");
+        Switch(" Lượt nào cũng nảy", client.GodBounce, "always_bounce");
         Switch(" Máu vô hạn", client.GodHealth, "endless_health");
         Switch(" Token vô hạn", client.GodTokens, "endless_tokens");
         GUILayout.BeginHorizontal();
@@ -112,6 +111,36 @@ public partial class ReelCarousel
         GUILayout.BeginHorizontal();
         if (GUILayout.Button("Đầy token")) client.SendDebug(new JObject { ["tokens"] = client.TokenCap });
         if (GUILayout.Button("Xoá token")) client.SendDebug(new JObject { ["tokens"] = 0 });
+        GUILayout.EndHorizontal();
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Button("+100 vàng")) client.SendDebug(new JObject { ["gold"] = client.Gold + 100 });
+        if (GUILayout.Button("Vàng = -50")) client.SendDebug(new JObject { ["gold"] = -50 });
+        GUILayout.EndHorizontal();
+        if (rateSlider < 0f)
+        {
+            rateSlider = sentRate = Mathf.Round(client.GodSpecialRate * 100f) / 100f;
+            superSlider = sentSuper = Mathf.Round(client.GodSuperChance * 100f) / 100f;
+        }
+        GUILayout.Label("Tỉ lệ Special rơi sau mỗi lượt: " + Mathf.RoundToInt(rateSlider * 100f) + "%");
+        rateSlider = GUILayout.HorizontalSlider(rateSlider, 0f, 1f);
+        GUILayout.Label("Trong số đó là Super: " + Mathf.RoundToInt(superSlider * 100f) + "%");
+        superSlider = GUILayout.HorizontalSlider(superSlider, 0f, 1f);
+        // a moved slider goes to the server once it is free; the override stays until the session ends
+        float rate = Mathf.Round(rateSlider * 100f) / 100f, super = Mathf.Round(superSlider * 100f) / 100f;
+        if ((rate != sentRate || super != sentSuper) && client.SendDebug(new JObject { ["special_rate"] = rate, ["super_chance"] = super }))
+        {
+            sentRate = rate;
+            sentSuper = super;
+        }
+
+        GUILayout.Label("Gọi hộp ra ở hộp đang chơi:");
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Button("Special")) client.SendDebug(new JObject { ["spawn"] = "special" });
+        if (GUILayout.Button("Super")) client.SendDebug(new JObject { ["spawn"] = "super" });
+        GUILayout.EndHorizontal();
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Button("Boss")) client.SendDebug(new JObject { ["spawn"] = "boss" });
+        if (GUILayout.Button("Mini boss")) client.SendDebug(new JObject { ["spawn"] = "debuff" });
         GUILayout.EndHorizontal();
         GUI.enabled = true;
         GUILayout.EndScrollView();

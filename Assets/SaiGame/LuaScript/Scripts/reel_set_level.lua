@@ -18,10 +18,9 @@ local state, err = game.battle_session_get(sid)
 if err or not state then output.error = "Cannot find current session"; return end
 reel_config.prepare(state, cfg, now)
 
+state.special = nil
 reel_config.go_to_level(state, level, cfg)
 if state.hp <= 0 then state.hp = cfg.hp_max end
-state.last_stop = now
-reel_config.new_cue(state, cfg)
 
 local save_err = game.battle_session_update(sid, state)
 if save_err then output.error = "Cannot save session: " .. tostring(save_err); return end

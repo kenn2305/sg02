@@ -28,9 +28,11 @@ public class ReelServerClient : MonoBehaviour
     // God mode: allowed while the server says so, and the switches it currently holds
     public bool DebugAllowed { get; private set; }
     public bool GodHit { get; private set; }
-    public bool GodCue { get; private set; }
+    public bool GodBounce { get; private set; }
     public bool GodHealth { get; private set; }
     public bool GodTokens { get; private set; }
+    public float GodSpecialRate { get; private set; } = 0.2f;
+    public float GodSuperChance { get; private set; } = 0.05f;
     LocalReelServer local;
     static bool LoggedIn => SaiServer.Instance != null && SaiServer.Instance.IsAuthenticated;
 
@@ -39,9 +41,11 @@ public class ReelServerClient : MonoBehaviour
     public long ReelCount { get; private set; }
     public int Target { get; private set; }
     public JObject Done { get; private set; }
+    // box kinds from the server: box number (from 0) -> "special", "super", "debuff" or "boss"; missing means a normal box
+    public JObject Kinds { get; private set; }
+    public string KindOf(long reel) => (string)Kinds?[reel.ToString()];
     public bool Ready { get; private set; }
     public bool Waiting { get; private set; }
-    public double Elapsed => Now - timerStart;
 
     // run state kept on the server (see reel_config)
     public int Hp { get; private set; }
@@ -49,17 +53,21 @@ public class ReelServerClient : MonoBehaviour
     public int Tokens { get; private set; }
     public int TokenCap { get; private set; } = 8;
     public bool TokenBarFull => Tokens >= TokenCap;
-    // seconds after the timer start when the playable box shakes
-    public double CueAt { get; private set; } = double.MaxValue;
-    public double CueWindow { get; private set; } = 0.5;
+    public int Gold { get; private set; }
+    // the box in play that bounces (its roll always hits), -1 if none
+    public long BounceReel { get; private set; } = -1;
+    // effects still running: stops left of Poison and of the Super Special token rain, and of Haunted Box
+    public int Poison { get; private set; }
+    public int Rain { get; private set; }
+    public int Haunted { get; private set; }
     // the box the server counts as missed and not yet rerolled, -1 if none
     public long LastMiss { get; private set; } = -1;
 
     public event Action OnStarted;
     public event Action<JObject> OnStopResult;
     public event Action<JObject> OnActionResult;
+    public event Action<JObject> OnDebugResult;
 
-    double timerStart;
     static double Now => Time.realtimeSinceStartupAsDouble;
     public static double FromInputTime(double t) => t + (Now - InputState.currentTime);
 
@@ -93,26 +101,17 @@ public class ReelServerClient : MonoBehaviour
         {
             Waiting = false;
             SessionId = (string)o["session_id"];
-            Done = o["done"] as JObject;
             Apply(o);
-            timerStart = Now;
             Ready = true;
             OnStarted?.Invoke();
         }, _ => Waiting = false);
     }
 
-    public bool StopReel(long reel, double pressTime)
+    public bool StopReel(long reel)
     {
         if (!Ready || Waiting) return false;
-        double elapsed = pressTime - timerStart;
-        timerStart = pressTime;
         Waiting = true;
-        var p = new JObject
-        {
-            ["session_id"] = SessionId,
-            ["reel"] = reel,
-            ["elapsed"] = Math.Round(elapsed, 3),
-        };
+        var p = new JObject { ["session_id"] = SessionId, ["reel"] = reel };
 
         Run(stopScript, p, o =>
         {
@@ -133,9 +132,7 @@ public class ReelServerClient : MonoBehaviour
         Run(setLevelScript, p, o =>
         {
             Waiting = false;
-            Done = null;
             Apply(o);
-            timerStart = Now;
             OnStarted?.Invoke();
         }, _ => Waiting = false);
 
@@ -144,14 +141,12 @@ public class ReelServerClient : MonoBehaviour
 
     public bool Reroll(long reel) => SendAction(reel, "reroll");
     public bool SkipWithTokens(long reel) => SendAction(reel, "skip");
-    // restarts the clock (and the shake) once the player can see the boxes again
-    public bool MarkReady(long reel) => SendAction(reel, "ready");
+    public bool RollSpecial(long reel) => SendAction(reel, "special_roll");
+    public bool SkipSpecial(long reel) => SendAction(reel, "special_skip");
 
     bool SendAction(long reel, string action)
     {
         if (!Ready || Waiting) return false;
-        // the server restarts its clock when it handles this, so restart ours now
-        timerStart = Now;
         Waiting = true;
         var p = new JObject { ["session_id"] = SessionId, ["reel"] = reel, ["action"] = action };
         Run(actionScript, p, o =>
@@ -163,17 +158,17 @@ public class ReelServerClient : MonoBehaviour
         return true;
     }
 
-    // changes: any of always_hit, always_cue, endless_health, endless_tokens, hp, tokens
+    // changes: any of always_hit, always_bounce, endless_health, endless_tokens, hp, tokens, gold
     public bool SendDebug(JObject changes)
     {
         if (!Ready || Waiting || !DebugAllowed) return false;
-        timerStart = Now;
         Waiting = true;
         changes["session_id"] = SessionId;
         Run(debugScript, changes, o =>
         {
             Waiting = false;
             Apply(o);
+            OnDebugResult?.Invoke(o);
         }, _ => Waiting = false);
         return true;
     }
@@ -182,7 +177,7 @@ public class ReelServerClient : MonoBehaviour
     {
         if (script == debugScript) return local.Debug(p);
         if (script == actionScript) return local.Action((long)p["reel"], (string)p["action"]);
-        if (script == stopScript) return local.Stop((long)p["reel"], (double)p["elapsed"]);
+        if (script == stopScript) return local.Stop((long)p["reel"], 0);
         if (script == setLevelScript) return local.SetLevel((long)p["level"]);
         return local.Start();
     }
@@ -206,15 +201,22 @@ public class ReelServerClient : MonoBehaviour
         if (o["hp_max"] != null) HpMax = (int)o["hp_max"];
         if (o["tokens"] != null) Tokens = (int)o["tokens"];
         if (o["token_cap"] != null) TokenCap = (int)o["token_cap"];
-        if (o["cue_at"] != null) CueAt = (double)o["cue_at"];
-        if (o["cue_window"] != null) CueWindow = (double)o["cue_window"];
+        if (o["gold"] != null) Gold = (int)o["gold"];
+        if (o["bounce_reel"] != null) BounceReel = (long)o["bounce_reel"];
+        if (o["poison"] != null) Poison = (int)o["poison"];
+        if (o["rain"] != null) Rain = (int)o["rain"];
+        if (o["haunted"] != null) Haunted = (int)o["haunted"];
+        if (o["done"] is JObject done) Done = done;
+        if (o["kinds"] != null) Kinds = o["kinds"] as JObject;
         if (o["debug"] != null) DebugAllowed = (bool)o["debug"];
         if (o["god"] is JObject god)
         {
             GodHit = (bool?)god["hit"] ?? false;
-            GodCue = (bool?)god["cue"] ?? false;
+            GodBounce = (bool?)god["bounce"] ?? false;
             GodHealth = (bool?)god["health"] ?? false;
             GodTokens = (bool?)god["tokens"] ?? false;
+            GodSpecialRate = (float?)god["special_rate"] ?? GodSpecialRate;
+            GodSuperChance = (float?)god["super_chance"] ?? GodSuperChance;
         }
         LastMiss = o["last_miss"] != null && o["last_miss"].Type != JTokenType.Null ? (long)o["last_miss"] : -1;
     }

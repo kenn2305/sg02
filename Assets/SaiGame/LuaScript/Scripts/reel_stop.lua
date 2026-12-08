@@ -5,9 +5,8 @@ local now = ctx.timestamp
 
 local sid  = payload.session_id
 local reel = tonumber(payload.reel)
-local el   = tonumber(payload.elapsed)
 
-if not (sid and reel and el) then output.error = "session_id, reel and elapsed are required"; return end
+if not (sid and reel) then output.error = "session_id and reel are required"; return end
 reel = math.floor(reel)
 
 local state, err = game.battle_session_get(sid)
@@ -20,39 +19,57 @@ if state.done[reel_config.key(reel)] then output.error = "This reel is already c
 if reel ~= reel_config.next_reel(state) then output.error = "Solve the earlier reels first"; return end
 if state.hp <= 0 then output.error = "Out of health: use the token bar"; return end
 if state.last_miss == reel then output.error = "Reroll this reel first"; return end
+-- a Special box is rolled with reel_action, not stopped
+if state.special and state.special.reel == reel then output.error = "Roll or skip the Special box with reel_action"; return end
 
-local server_el = now - state.last_stop
-if el < 0 or math.abs(el - server_el) > cfg.tolerance then
-    el = server_el
-end
+local k = reel_config.key(reel)
+local kind = state.kinds[k]
+local tokens_before, gold_before = state.tokens, state.gold
+local bounced = state.bounce_reel == reel
+local symbol, correct, effect, ghost
 
--- pressed while the box was shaking: always right. The client measures the press,
--- so a slow server never turns a quick reaction into a miss.
-local cue = state.cue_at
-local hit = reel_config.god(state, cfg, "hit")
-    or (cue >= 0 and el >= cue and el <= cue + cfg.cue_window + cfg.cue_grace)
-
-local symbol
-if hit or reel_config.lucky(state, cfg) then
-    symbol = state.target
+if kind == "debuff" or kind == "boss" then
+    -- no target here: the drum picks an effect and the box counts as done
+    effect = reel_config.apply_effect(state, cfg, kind)
+    symbol, correct = effect.face, true
 else
-    symbol = (state.target + reel_config.rand(state, 1, 7)) % 8
+    -- a bouncing box always lands on the target
+    if bounced or reel_config.god(state, cfg, "hit") or reel_config.lucky(state, cfg) then
+        symbol = state.target
+    else
+        symbol = (state.target + reel_config.rand(state, 1, 7)) % 8
+    end
+    correct = symbol == state.target
 end
-local correct = symbol == state.target
-local tokens_before = state.tokens
 
-state.last_stop = now
+-- Haunted: a Boss or Debuff box may have to be rolled once more (once per box); the miss costs no health
+if effect and effect.effect ~= "haunted" and state.haunted > 0 and not state.haunt_done[k]
+   and reel_config.chance(state) < cfg.haunt_chance then
+    state.haunt_done[k] = true
+    correct, ghost = false, true
+end
+
 if correct then
-    state.done[reel_config.key(reel)] = true
+    state.done[k] = true
     state.correct = state.correct + 1
     state.last_miss = nil
-    state.tokens = math.min(cfg.token_cap, state.tokens + 1)
+    state.bounce_reel = nil
+    if not effect then reel_config.add_tokens(state, cfg, 1) end
+elseif ghost then
+    state.last_miss = reel
 else
     state.hp = state.hp - cfg.miss_damage
     state.last_miss = reel
-    if reel_config.chance(state) < cfg.token_on_miss then
-        state.tokens = math.min(cfg.token_cap, state.tokens + 1)
-    end
+    if reel_config.chance(state) < cfg.token_on_miss then reel_config.add_tokens(state, cfg, 1) end
+end
+-- a rolled bouncing box shakes off one stop of the debuffs
+local cleansed = (bounced and not effect) and reel_config.cleanse(state, cfg.cleanse_bounce) or 0
+-- Haunted counts down on every stop (not on the stop that just caught it)
+if state.haunted > 0 and not (effect and effect.effect == "haunted") then state.haunted = state.haunted - 1 end
+-- Super Special: a token on every stop, hit or miss
+if state.rain > 0 then
+    state.rain = state.rain - 1
+    reel_config.add_tokens(state, cfg, 1)
 end
 
 reel_config.apply_god(state, cfg)
@@ -63,9 +80,7 @@ if state.hp <= 0 then
     state.hp = 0
     if state.tokens < cfg.token_cap then
         dead = true
-        state.hp = cfg.hp_max
-        state.tokens = 0
-        reel_config.go_to_level(state, 1, cfg)
+        reel_config.lose_run(state, cfg)
     end
 end
 
@@ -74,30 +89,23 @@ if clear then
     reel_config.go_to_level(state, state.level + 1, cfg)
     state.hp = math.min(cfg.hp_max, state.hp + cfg.clear_heal)
 end
-reel_config.new_cue(state, cfg)
-
--- mirror the bar into the player's inventory
-local change = state.tokens - tokens_before
-if change ~= 0 then
-    local def, def_err = game.get_item_def_by_code(cfg.token_code)
-    local sync_err = def_err
-    if not def_err then
-        if change > 0 then sync_err = game.grant_item(def.id, change)
-        else sync_err = game.deduct_item(def.id, -change) end
-    end
-    if sync_err then
-        game.log("token inventory sync failed: " .. tostring(sync_err))
-        output.inventory_error = tostring(sync_err)
-    end
+if not dead and not clear then
+    reel_config.roll_bounce(state, cfg)
+    reel_config.maybe_special(state, cfg, reel)
 end
+
+reel_config.sync_run_items(state, cfg, tokens_before, gold_before, output)
 
 local save_err = game.battle_session_update(sid, state)
 if save_err then output.error = "Cannot save session: " .. tostring(save_err); return end
 
 output.symbol       = symbol
-output.hit          = hit
+output.hit          = bounced
+output.cleansed     = cleansed
 output.correct      = correct
-output.elapsed_used = el
+output.haunted_roll = ghost == true
+output.effect       = effect
+output.kind         = kind
 output.level_clear  = clear
 output.dead         = dead
 reel_config.describe(state, cfg, output)

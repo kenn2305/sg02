@@ -42,6 +42,9 @@ public class TargetBoard : MonoBehaviour
 
     public Texture2D DigitSheet => digits;
 
+    // how black the sheet in front of the scene is, 0..1 (screen text fades out with it)
+    public float Darkness => blackout * Mathf.SmoothStep(0f, 1f, zoom * 1.5f);
+
     // centre of the target window in the world
     public Vector3 WindowPosition => transform.TransformPoint(new Vector3(0f, drumPosition.y, -0.3f));
 
@@ -180,7 +183,7 @@ public class TargetBoard : MonoBehaviour
 
         dim.enabled = zoom > 0.001f;
         // fully black well before the close-up ends, and back again on the way out
-        dim.color = new Color(0f, 0f, 0f, blackout * Mathf.SmoothStep(0f, 1f, zoom * 1.5f));
+        dim.color = new Color(0f, 0f, 0f, Darkness);
 
         float t = (now - levelPunchAt) / 0.8f;
         level.root.localScale = Vector3.one * (t < 1f ? 1f + 0.55f * Mathf.Sin(Mathf.PI * t) * (1f - t * 0.5f) : 1f);

@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // The old toy board in the top left corner: a crayon health bar, one crayon cell
-// per token, both with their x/y label, the time of the current try and SKIP.
+// per token, both with their x/y label, the gold and SKIP.
 // All layers are pictures rendered in Blender on the same frame, so they line up.
 public class ToyHud : MonoBehaviour
 {
@@ -30,11 +30,12 @@ public class ToyHud : MonoBehaviour
     Camera cam;
     float unit, pixelsPerUnit;
     SpriteRenderer health, tokens, skip, skipBlood, low;
-    ToyNumber healthText, tokenText, timeText;
+    ToyNumber healthText, tokenText, goldText;
     BoxCollider skipArea;
     readonly Dictionary<long, Sprite> cuts = new Dictionary<long, Sprite>();
     float shownHealth = -1f, shownCells = -1f;
-    float hurtAt = -10f, healAt = -10f, denyAt = -10f, popAt = -10f;
+    float hurtAt = -10f, healAt = -10f, denyAt = -10f, popAt = -10f, goldAt = -10f;
+    int lastGold = int.MinValue;
     int lastHealth = -1, lastTokens = -1;
     bool lit;
 
@@ -54,7 +55,7 @@ public class ToyHud : MonoBehaviour
 
         healthText = Number("HealthText", 1.365f, 0.66f, 0.25f, 0.9f);
         tokenText = Number("TokenText", 1.365f, 0f, 0.27f, 0.9f);
-        timeText = Number("TimeText", -0.76f, -0.665f, 0.37f, 1.2f);
+        goldText = Number("TimeText", -0.76f, -0.665f, 0.37f, 1.2f);
 
         var area = new GameObject("SkipArea");
         area.transform.SetParent(transform, false);
@@ -66,8 +67,7 @@ public class ToyHud : MonoBehaviour
     public bool IsSkip(Collider hit) => hit == skipArea;
     public void Deny() => denyAt = Time.unscaledTime;
 
-    // seconds < 0 means the clock is not running
-    public void Show(int hp, int hpMax, int have, int cap, double seconds, bool canSkip)
+    public void Show(int hp, int hpMax, int have, int cap, int gold, bool canSkip)
     {
         float now = Time.unscaledTime;
         if (lastHealth >= 0 && hp < lastHealth) hurtAt = now;
@@ -96,8 +96,12 @@ public class ToyHud : MonoBehaviour
         tokenText.Set(have + "/" + cap, Color.white);
         float pop = (now - popAt) / 0.35f;
         tokenText.root.localScale = Vector3.one * (pop < 1f ? 1f + 0.35f * Mathf.Sin(Mathf.PI * pop) : 1f);
-        timeText.Set(seconds < 0 ? "0.0" : seconds.ToString(seconds < 100 ? "0.0" : "0", System.Globalization.CultureInfo.InvariantCulture),
-                     seconds < 0 ? new Color(1f, 1f, 1f, 0.35f) : Color.white);
+        // gold can go below zero: the figure turns red (the digit sheet has no minus sign)
+        if (lastGold != int.MinValue && gold != lastGold) goldAt = now;
+        lastGold = gold;
+        float gp = (now - goldAt) / 0.35f;
+        goldText.root.localScale = Vector3.one * (gp < 1f ? 1f + 0.3f * Mathf.Sin(Mathf.PI * gp) : 1f);
+        goldText.Set(Mathf.Abs(gold).ToString(), gold < 0 ? new Color(1f, 0.35f, 0.3f) : Color.white);
     }
 
     void LateUpdate()

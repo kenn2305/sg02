@@ -7,6 +7,10 @@ public class ReelView
     readonly Transform drum;
     readonly Quaternion drumBase;
     readonly float angle0, step, front;
+    // faces round the drum: 8 for a normal box, fewer for Special, Debuff and Boss boxes
+    readonly int faces;
+    // turns the drum so this model shows the same picture as the original reel for the same symbol
+    readonly int symbolShift;
     readonly List<(Renderer r, int i, int id, Color c)> parts = new();
     readonly List<(Renderer r, Material[] solid, Material[] fade)> sets = new();
     bool faded;
@@ -14,12 +18,16 @@ public class ReelView
     static readonly MaterialPropertyBlock mpb = new();
     static readonly Dictionary<Material, Material> fadeCache = new();
 
-    public ReelView(GameObject prefab, Transform parent, Camera cam, Quaternion baseRot)
+    public ReelView(GameObject prefab, Transform parent, Camera cam, Quaternion baseRot, int symbolShift = 0)
     {
+        this.symbolShift = symbolShift;
         root = Object.Instantiate(prefab, parent).transform;
         root.localRotation = baseRot;
         drum = FindDeep(root, "Drum");
         drumBase = drum.localRotation;
+        faces = 0;
+        foreach (Transform t in drum) if (t.name.StartsWith("Sym_")) faces++;
+        if (faces < 2) faces = 8;
         angle0 = AngleX(drum.Find("Sym_0").localPosition);
         step = Mathf.DeltaAngle(angle0, AngleX(drum.Find("Sym_1").localPosition));
         front = AngleX(Quaternion.Inverse(drum.parent.rotation * drumBase) * -cam.transform.forward);
@@ -49,8 +57,8 @@ public class ReelView
         root.localRotation = Quaternion.Euler(pose.euler) * Quaternion.Euler(0, yaw, 0) * baseRot;
         root.localScale = pose.squash * scale;
 
-        double om = (offset + phase) % 8;
-        if (om < 0) om += 8;
+        double om = (offset + phase + symbolShift) % faces;
+        if (om < 0) om += faces;
         drum.localRotation = drumBase * Quaternion.AngleAxis((float)(front - angle0 - om * step), Vector3.right);
 
         bool f = alpha < 0.9999f;
