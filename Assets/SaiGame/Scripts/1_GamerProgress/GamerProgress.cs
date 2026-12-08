@@ -306,13 +306,9 @@ namespace SaiGame.Services
                     {
                         string gameDataJson = ExtractGameDataFromJson(response);
 
-                        // The server returns the progress at the root (same as GetProgress).
-                        // The older wrapped form {"data": {...}} is still accepted.
-                        GamerProgressData created = JsonUtility.FromJson<GamerProgressData>(response);
-                        if (created == null || string.IsNullOrEmpty(created.id))
-                            created = JsonUtility.FromJson<CreateGamerProgressResponse>(response)?.data;
-
-                        this.currentProgress = created;
+                        // The server returns the progress object itself (201 when created, 200 when it already exists).
+                        GamerProgressData progress = JsonUtility.FromJson<GamerProgressData>(response);
+                        this.currentProgress = progress;
                         this.isDataLoaded = this.HasProgress;
                         if (!this.isDataLoaded)
                             throw new InvalidOperationException("GamerProgress response does not contain valid progress data.");
@@ -320,10 +316,10 @@ namespace SaiGame.Services
                         if (this.currentProgress != null)
                             this.currentProgress.game_data = gameDataJson;
 
-                        OnCreateProgressSuccess?.Invoke(created);
+                        OnCreateProgressSuccess?.Invoke(progress);
                         if (SaiServer.Instance != null && SaiServer.Instance.ShowCallbackLog)
                             Debug.Log("<color=#66CCFF>[GamerProgress] CreateProgress</color> → <b><color=#00FF88>onSuccess</color></b> callback | GamerProgress.cs › CreateProgressCoroutine");
-                        onSuccess?.Invoke(created);
+                        onSuccess?.Invoke(progress);
                     }
                     catch (System.Exception e)
                     {

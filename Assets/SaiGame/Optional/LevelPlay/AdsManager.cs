@@ -61,7 +61,7 @@ namespace SaiGame.LevelPlaySample
 
         public void ShowHide(string name)
         {
-            if (TryGetAd(name, out var ad))
+            if (UnityAds.IsEnabledForBuild && TryGetAd(name, out var ad))
                 ad.ShowHide();
         }
 
@@ -95,25 +95,25 @@ namespace SaiGame.LevelPlaySample
 
         public bool ShowBanner(string name)
         {
-            return TryGetAd(name, out var ad) && ShowBanner(ad);
+            return UnityAds.IsEnabledForBuild && TryGetAd(name, out var ad) && ShowBanner(ad);
         }
 
         public void HideBanner(string name)
         {
-            if (TryGetAd(name, out var ad))
+            if (UnityAds.IsEnabledForBuild && TryGetAd(name, out var ad))
                 ad.HideBanner();
         }
 
-        internal bool ShowBanner(UnityAds ad)
+        internal bool ShowBanner(UnityAds ad, bool previewFallback = false)
         {
-            if (!isActiveAndEnabled || !ad.IsBannerAvailable)
+            if (!isActiveAndEnabled || !(previewFallback ? ad.CanUseSaiServerFallback : ad.IsBannerAvailable))
                 return false;
 
             if (visibleBanner != null && visibleBanner != ad)
                 visibleBanner.HideBanner();
 
             visibleBanner = ad;
-            ad.ShowBannerDirectly();
+            ad.ShowBannerDirectly(previewFallback);
             return true;
         }
 

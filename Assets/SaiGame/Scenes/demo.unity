@@ -460,17 +460,125 @@ PrefabInstance:
       propertyPath: 'ads.Array.data[0]'
       value: 
       objectReference: {fileID: 0}
+    - target: {fileID: 1889377524138711999, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.name
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 1889377524138711999, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.stats
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 1889377524138711999, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.rarity
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 1889377524138711999, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testEntityDefUuid
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 1889377524138711999, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.metadata
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 1889377524138711999, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.abilities
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 1889377524138711999, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.entity_key
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 1889377524138711999, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.description
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 1889377524138711999, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.entity_type
+      value: 
+      objectReference: {fileID: 0}
     - target: {fileID: 5323172006139148077, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
       propertyPath: endDate
-      value: 2026-11-22
+      value: 2026-12-06
       objectReference: {fileID: 0}
     - target: {fileID: 5323172006139148077, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
       propertyPath: startDate
-      value: 2026-11-16
+      value: 2026-11-30
+      objectReference: {fileID: 0}
+    - target: {fileID: 6947051347779968379, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testPoolUuid
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 6947051347779968379, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.name
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 6947051347779968379, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.metadata
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 6947051347779968379, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.pool_key
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 6947051347779968379, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.description
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 6947051347779968379, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.entries.Array.size
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 6947051347779968379, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.entries.Array.data[0].weight
+      value: 100
+      objectReference: {fileID: 0}
+    - target: {fileID: 6947051347779968379, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.entries.Array.data[0].entity_definition_id
+      value: 077352a0-d568-410d-b1a2-f4af3010ddd3
       objectReference: {fileID: 0}
     - target: {fileID: 6971719431293405431, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
       propertyPath: m_Name
       value: SaiServer
+      objectReference: {fileID: 0}
+    - target: {fileID: 7202660670294962740, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.name
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 7202660670294962740, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testItemDefUuid
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 7202660670294962740, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.rarity
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 7202660670294962740, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.category
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 7202660670294962740, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.metadata
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 7202660670294962740, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.item_code
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 7202660670294962740, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.base_stats
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 7202660670294962740, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.description
+      value: 
+      objectReference: {fileID: 0}
+    - target: {fileID: 7202660670294962740, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.is_stackable
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 7202660670294962740, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: testInput.max_stack_size
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 8277413932139228352, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
       propertyPath: m_LocalPosition.x
@@ -513,8 +621,20 @@ PrefabInstance:
       value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 8686393883881292769, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: gameId
+      value: 01a227a6-317d-7b61-afbe-2579a8991b9f
+      objectReference: {fileID: 0}
+    - target: {fileID: 8686393883881292769, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: envOverrideGameId
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 8686393883881292769, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
       propertyPath: envOverrideCredentials
       value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 8686393883881292769, guid: 3cd71439f244afb48a8cc771f5246221, type: 3}
+      propertyPath: envOverrideServerEndpoint
+      value: 0
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
