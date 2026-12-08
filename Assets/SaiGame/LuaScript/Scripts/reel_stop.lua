@@ -1,8 +1,6 @@
 require "reel_config"
 
 local cfg = reel_config.settings()
-local now = ctx.timestamp
-
 local sid  = payload.session_id
 local reel = tonumber(payload.reel)
 
@@ -11,29 +9,30 @@ reel = math.floor(reel)
 
 local state, err = game.battle_session_get(sid)
 if err or not state then output.error = "Cannot find current session"; return end
-reel_config.prepare(state, cfg, now)
+reel_config.prepare(state, cfg, ctx.timestamp)
 
-if reel < 0 or reel >= state.reel_count then output.error = "Invalid reel"; return end
-if state.done[reel_config.key(reel)] then output.error = "This reel is already correct"; return end
--- reels are solved in order: only the first unsolved one may be stopped
-if reel ~= reel_config.next_reel(state) then output.error = "Solve the earlier reels first"; return end
-if state.hp <= 0 then output.error = "Out of health: use the token bar"; return end
-if state.last_miss == reel then output.error = "Reroll this reel first"; return end
--- a Special box is rolled with reel_action, not stopped
-if state.special and state.special.reel == reel then output.error = "Roll or skip the Special box with reel_action"; return end
+local function refusal()
+    if reel < 0 or reel >= state.reel_count then return "Invalid reel" end
+    if state.done[reel_config.key(reel)] then return "This reel is already correct" end
+    if reel ~= reel_config.next_reel(state) then return "Solve the earlier reels first" end
+    if state.hp <= 0 then return "Out of health: use the token bar" end
+    if state.last_miss == reel then return "Reroll this reel first" end
+    if state.special and state.special.reel == reel then return "Roll or skip the Special box with reel_action" end
+    return nil
+end
 
-local k = reel_config.key(reel)
-local kind = state.kinds[k]
+output.error = refusal()
+if output.error then return end
+
+local kind = state.kinds[reel_config.key(reel)]
 local tokens_before, gold_before = state.tokens, state.gold
 local bounced = state.bounce_reel == reel
 local symbol, correct, effect
 
 if kind == "debuff" or kind == "boss" then
-    -- no target here: the drum picks an effect and the box counts as done
     effect = reel_config.apply_effect(state, cfg, kind)
     symbol, correct = effect.face, true
 else
-    -- a bouncing box always lands on the target
     if bounced or reel_config.god(state, cfg, "hit") or reel_config.lucky(state, cfg) then
         symbol = state.target
     else
@@ -43,46 +42,37 @@ else
 end
 
 if correct then
-    state.done[k] = true
-    state.correct = state.correct + 1
+    reel_config.mark_done(state, reel)
     state.last_miss = nil
     state.bounce_reel = nil
-    if not effect then reel_config.add_tokens(state, cfg, 1) end
+    if not effect then reel_config.add_tokens(state, cfg, 1, "hit") end
 else
-    state.hp = state.hp - cfg.miss_damage
+    reel_config.change_hp(state, -cfg.miss_damage, "miss")
     state.last_miss = reel
-    if reel_config.chance(state) < cfg.token_on_miss then reel_config.add_tokens(state, cfg, 1) end
+    if reel_config.chance(state) < cfg.token_on_miss then reel_config.add_tokens(state, cfg, 1, "miss") end
 end
--- a rolled bouncing box shakes off one stop of the debuffs
+
 local cleansed = (bounced and not effect) and reel_config.cleanse(state, cfg.cleanse_bounce) or 0
--- Imposter and Haunted count down on every stop (not on the stop that just caught them)
-local lurking = state.imposter > 0 and not (effect and effect.effect == "imposter")
+local caught = effect and effect.effect
+local lurking = state.imposter > 0 and caught ~= "imposter"
 if lurking then state.imposter = state.imposter - 1 end
-if state.haunted > 0 and not (effect and effect.effect == "haunted") then state.haunted = state.haunted - 1 end
--- Super Special: a token on every stop, hit or miss
+if state.poison > 0 and caught ~= "poison" then state.poison = state.poison - 1 end
+if state.haunted > 0 and caught ~= "haunted" then state.haunted = state.haunted - 1 end
 if state.rain > 0 then
     state.rain = state.rain - 1
-    reel_config.add_tokens(state, cfg, 1)
+    reel_config.add_tokens(state, cfg, 1, "rain")
 end
 
 reel_config.apply_god(state, cfg)
 
 local dead = reel_config.die_if_empty(state, cfg)
-
-local clear = not dead and state.correct >= state.reel_count
-if clear then
-    reel_config.go_to_level(state, state.level + 1, cfg)
-    state.hp = math.min(cfg.hp_max, state.hp + cfg.clear_heal)
-end
+local clear = not dead and reel_config.finish_level(state, cfg)
 if not dead and not clear then
     reel_config.roll_bounce(state, cfg)
     reel_config.maybe_special(state, cfg, reel, lurking)
 end
 
-local save_err = game.battle_session_update(sid, state)
-if save_err then output.error = "Cannot save session: " .. tostring(save_err); return end
--- only after the run is saved: a failed save must not leave items behind
-reel_config.sync_run_items(state, cfg, tokens_before, gold_before, output)
+if not reel_config.save(sid, state, cfg, tokens_before, gold_before, output) then return end
 
 output.symbol       = symbol
 output.hit          = bounced

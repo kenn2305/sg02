@@ -1,14 +1,6 @@
 require "reel_config"
 
--- payload.action:
---   "reroll"        spins a missed box again (costs gold while poisoned)
---   "skip"          spends a full token bar on a missed box, or on a Debuff box in play
---   "special_roll"  rolls the Special box `reel` for its reward; the box counts as done
---   "special_skip"  gives the Special box up for a little gold
-
 local cfg = reel_config.settings()
-local now = ctx.timestamp
-
 local sid    = payload.session_id
 local reel   = tonumber(payload.reel)
 local action = payload.action
@@ -18,89 +10,89 @@ reel = math.floor(reel)
 
 local state, err = game.battle_session_get(sid)
 if err or not state then output.error = "Cannot find current session"; return end
-reel_config.prepare(state, cfg, now)
+reel_config.prepare(state, cfg, ctx.timestamp)
 
 local tokens_before, gold_before = state.tokens, state.gold
-local k = reel_config.key(reel)
-local clear, info, turned, dead = false, nil, nil, false
+local result = { level_clear = false, dead = false }
 
-local function finish_level()
-    clear = state.correct >= state.reel_count
-    if clear then
-        reel_config.go_to_level(state, state.level + 1, cfg)
-        state.hp = math.min(cfg.hp_max, state.hp + cfg.clear_heal)
-    end
+local function special_refusal()
+    if not state.special or state.special.reel ~= reel then return "No Special box here" end
+    if state.hp <= 0 then return "Out of health: use the token bar" end
+    return nil
 end
 
-if action == "special_roll" or action == "special_skip" then
-    local sp = state.special
-    if not sp or sp.reel ~= reel then output.error = "No Special box here"; return end
-    -- out of health the token bar comes first
-    if state.hp <= 0 then output.error = "Out of health: use the token bar"; return end
-    if action == "special_roll" then
-        info = reel_config.special_roll(state, cfg)
-        info.cleansed = sp.super and reel_config.cleanse(state, cfg.cleanse_super) or 0
-        if not state.done[k] then
-            state.done[k] = true
-            state.correct = state.correct + 1
-            if state.last_miss == reel then state.last_miss = nil end
-        end
-        if state.bounce_reel == reel then state.bounce_reel = nil end
-        info.super = sp.super
-        reel_config.use_special(state)
-        reel_config.apply_god(state, cfg)
-        dead = reel_config.die_if_empty(state, cfg)     -- an Imposter can kill
-        if not dead then finish_level() end
-    else
-        info = reel_config.special_skip(state, cfg)
-        info.super, info.imposter = sp.super, sp.imposter == true
-        -- the box stays a stopped Special: it counts as done, like a rolled one
-        if not state.done[k] then
-            state.done[k] = true
-            state.correct = state.correct + 1
-            if state.last_miss == reel then state.last_miss = nil end
-        end
-        if state.bounce_reel == reel then state.bounce_reel = nil end
-        reel_config.use_special(state)
-        reel_config.apply_god(state, cfg)
-        finish_level()
-    end
+local function next_box_refusal()
+    if reel ~= reel_config.next_reel(state) or reel >= state.reel_count then return "Invalid reel" end
+    return nil
+end
+
+local actions = {}
+
+function actions.special_roll()
+    local refused = special_refusal()
+    if refused then return refused end
+    local super = state.special.super
+    local info = reel_config.special_roll(state, cfg)
+    info.cleansed = super and reel_config.cleanse(state, cfg.cleanse_super) or 0
+    reel_config.mark_done(state, reel)
+    info.super = super
+    reel_config.use_special(state)
+    reel_config.apply_god(state, cfg)
+    result.special = info
+    result.dead = reel_config.die_if_empty(state, cfg)
+    result.level_clear = not result.dead and reel_config.finish_level(state, cfg)
+end
+
+function actions.special_skip()
+    local refused = special_refusal()
+    if refused then return refused end
+    local super, imposter = state.special.super, state.special.imposter == true
+    local info = reel_config.special_skip(state, cfg)
+    info.super, info.imposter = super, imposter
+    reel_config.mark_done(state, reel)
+    reel_config.use_special(state)
+    reel_config.apply_god(state, cfg)
+    result.special = info
+    result.level_clear = reel_config.finish_level(state, cfg)
+end
+
+function actions.reroll()
+    local refused = next_box_refusal()
+    if refused then return refused end
+    if state.last_miss ~= reel then return "This reel was not missed" end
+    if state.hp <= 0 then return "Out of health: use the token bar" end
+    if state.poison > 0 then reel_config.lose_gold_share(state, cfg.poison_share, "poison") end
+    state.last_miss = nil
+    result.haunted_turned = reel_config.haunt(state, cfg, reel)
+end
+
+function actions.skip()
+    local refused = next_box_refusal()
+    if refused then return refused end
+    if state.hp > 0 and state.last_miss ~= reel and state.kinds[reel_config.key(reel)] ~= "debuff" then return "This reel was not missed" end
+    if state.tokens < cfg.token_cap then return "The token bar is not full" end
+    reel_config.spend_tokens(state, "skip")
+    reel_config.heal(state, cfg, cfg.skip_heal, "skip")
+    reel_config.mark_done(state, reel)
+    state.last_miss = nil
+    state.bounce_reel = nil
+    reel_config.apply_god(state, cfg)
+    result.level_clear = reel_config.finish_level(state, cfg)
+end
+
+local run = actions[action]
+if run then
+    output.error = run()
 else
-    if reel ~= reel_config.next_reel(state) or reel >= state.reel_count then output.error = "Invalid reel"; return end
-    if action == "reroll" then
-        if state.last_miss ~= reel then output.error = "This reel was not missed"; return end
-        if state.hp <= 0 then output.error = "Out of health: use the token bar"; return end
-        if state.poison > 0 then
-            state.poison = state.poison - 1
-            if state.gold > 0 then state.gold = state.gold - math.floor(state.gold * cfg.poison_share) end
-        end
-        state.last_miss = nil
-        turned = reel_config.haunt(state, cfg, reel)
-    elseif action == "skip" then
-        -- out of health a full bar saves the run on any box (a sword or an Imposter leaves no missed one)
-        if state.hp > 0 and state.last_miss ~= reel and state.kinds[k] ~= "debuff" then output.error = "This reel was not missed"; return end
-        if state.tokens < cfg.token_cap then output.error = "The token bar is not full"; return end
-        state.tokens = 0
-        state.hp = math.min(cfg.hp_max, state.hp + cfg.skip_heal)
-        state.done[k] = true
-        state.correct = state.correct + 1
-        state.last_miss = nil
-        state.bounce_reel = nil
-        reel_config.apply_god(state, cfg)
-        finish_level()
-    else
-        output.error = "Unknown action"; return
-    end
+    output.error = next_box_refusal() or "Unknown action"
 end
+if output.error then return end
 
-local save_err = game.battle_session_update(sid, state)
-if save_err then output.error = "Cannot save session: " .. tostring(save_err); return end
--- only after the run is saved: a failed save must not leave items behind
-reel_config.sync_run_items(state, cfg, tokens_before, gold_before, output)
+if not reel_config.save(sid, state, cfg, tokens_before, gold_before, output) then return end
 
 output.action      = action
-output.level_clear = clear
-output.dead        = dead
-output.special     = info
-output.haunted_turned = turned
+output.level_clear = result.level_clear
+output.dead        = result.dead
+output.special     = result.special
+output.haunted_turned = result.haunted_turned
 reel_config.describe(state, cfg, output)

@@ -1,21 +1,19 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// A number written with the hand drawn toy digits.
 public class ToyNumber
 {
-    const string Glyphs = "0123456789/.";
-    static readonly Dictionary<Texture2D, Sprite[]> sheets = new Dictionary<Texture2D, Sprite[]>();
+    private const string Glyphs = "0123456789/.";
+    private static readonly Dictionary<Texture2D, Sprite[]> sheets = new Dictionary<Texture2D, Sprite[]>();
 
-    public readonly Transform root;
-    readonly Sprite[] sprites;
-    readonly float height, maxWidth;
-    readonly int order;
-    readonly List<SpriteRenderer> chars = new List<SpriteRenderer>();
-    Color color = Color.white;
-    string text;
+    public Transform Root { get; }
+    private readonly Sprite[] sprites;
+    private readonly float height, maxWidth;
+    private readonly int order;
+    private readonly List<SpriteRenderer> chars = new List<SpriteRenderer>();
+    private Color color = Color.white;
+    private string text;
 
-    // sheet: the glyphs 0123456789/. side by side in equal cells
     public ToyNumber(string name, Texture2D sheet, Transform parent, float height, float maxWidth, int sortingOrder = 0)
     {
         if (!sheets.TryGetValue(sheet, out sprites) || sprites[0] == null)
@@ -29,11 +27,10 @@ public class ToyNumber
         this.height = height;
         this.maxWidth = maxWidth;
         order = sortingOrder;
-        root = new GameObject(name).transform;
-        root.SetParent(parent, false);
+        Root = new GameObject(name).transform;
+        Root.SetParent(parent, false);
     }
 
-    // returns true when the shown text changed
     public bool Set(string value, Color tint)
     {
         if (value == text && tint == color) return false;
@@ -41,13 +38,12 @@ public class ToyNumber
         text = value;
         color = tint;
 
-        // long numbers shrink so they never spill over
         float advance = 0.58f * height;
         float fit = Mathf.Min(1f, maxWidth / Mathf.Max(0.01f, advance * value.Length));
         while (chars.Count < value.Length)
         {
             var r = new GameObject("Char").AddComponent<SpriteRenderer>();
-            r.transform.SetParent(root, false);
+            r.transform.SetParent(Root, false);
             chars.Add(r);
         }
         for (int i = 0; i < chars.Count; i++)

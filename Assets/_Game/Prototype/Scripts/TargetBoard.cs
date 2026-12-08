@@ -1,51 +1,51 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
 
-// The bowl shaped toy board at the top of the screen. It shows the symbol to roll
-// in a little drum, the level number and which box is selected, and it zooms in
-// to reveal the next target when a level is cleared.
 public class TargetBoard : MonoBehaviour
 {
+    private const float RestDepth = -2.8f, DimDepth = -1.9f, TextFade = 8f;
+
     [Tooltip("Sheet with the glyphs 0123456789/ in equal cells")]
-    [SerializeField] Texture2D digits;
+    [SerializeField] private Texture2D digits;
 
     [Header("Layout (board space)")]
-    [SerializeField] Vector3 drumPosition = new Vector3(0f, -0.14f, 0.68f);
-    [SerializeField] float drumScale = 0.55f;
-    [SerializeField] Vector3 levelPosition = new Vector3(-1.45f, 0.05f, -0.09f);
-    [SerializeField] Vector3 boxPosition = new Vector3(1.45f, 0.05f, -0.09f);
-    [SerializeField] float digitHeight = 0.46f;
-    [SerializeField] float numberWidth = 1.3f;
+    [SerializeField] private Vector3 drumPosition = new Vector3(0f, -0.14f, 0.68f);
+    [SerializeField] private float drumScale = 0.55f;
+    [SerializeField] private Vector3 levelPosition = new Vector3(-1.45f, 0.05f, -0.09f);
+    [SerializeField] private Vector3 boxPosition = new Vector3(1.45f, 0.05f, -0.09f);
+    [SerializeField] private float digitHeight = 0.46f;
+    [SerializeField] private float numberWidth = 1.3f;
 
     [Header("Zoom")]
-    [SerializeField] Vector3 zoomPosition = new Vector3(0f, 0.1f, -6.8f);
-    [SerializeField] float zoomDuration = 0.75f;
+    [SerializeField] private Vector3 zoomPosition = new Vector3(0f, 0.1f, -6.8f);
+    [SerializeField] private float zoomDuration = 0.75f;
     [Tooltip("How black everything behind the board gets while zoomed in")]
-    [SerializeField, Range(0f, 1f)] float blackout = 1f;
-    [SerializeField] float spinSpeed = 14f;
-    [SerializeField] float landDuration = 2f;
+    [SerializeField, Range(0f, 1f)] private float blackout = 1f;
+    [SerializeField] private float spinSpeed = 14f;
+    [SerializeField] private float landDuration = 2f;
 
-    Camera cam;
-    Quaternion drumRot;
-    Color background;
-    ReelView drum;
-    ToyNumber level, box;
-    float levelPunchAt = -10f, hintUntil = -10f;
-    long hintBox;
-    string levelText;
-    SpriteRenderer dim;
-    Vector3 homePosition, homeScale;
-    float zoom;
-    double offset;
-    bool spinning, freeSpin;
-    float landedAt = -10f;
+    private Camera cam;
+    private Quaternion drumRot;
+    private Color background;
+    private ReelView drum;
+    private ToyNumber level, box;
+    private float levelPunchAt = -10f, hintUntil = -10f;
+    private long hintBox;
+    private string levelText;
+    private SpriteRenderer dim;
+    private Vector3 homePosition, homeScale;
+    private float zoom;
+    private double offset;
+    private bool spinning, freeSpin;
+    private float landedAt = -10f;
 
     public Texture2D DigitSheet => digits;
 
-    // how black the sheet in front of the scene is, 0..1 (screen text fades out with it)
-    public float Darkness => blackout * Mathf.SmoothStep(0f, 1f, zoom * 1.5f);
+    public float TextLight => 1f - Mathf.Clamp01(zoom * TextFade);
 
-    // centre of the target window in the world
+    private float Darkness => blackout * Mathf.SmoothStep(0f, 1f, zoom * 1.5f);
+
     public Vector3 WindowPosition => transform.TransformPoint(new Vector3(0f, drumPosition.y, -0.3f));
 
     public void Init(GameObject reelPrefab, Camera camera, Quaternion baseRot, Color bg)
@@ -56,24 +56,24 @@ public class TargetBoard : MonoBehaviour
         homePosition = transform.position;
         homeScale = transform.localScale;
 
-        // a small copy of the real reel, with only its drum left visible
         var slot = new GameObject("TargetDrum").transform;
         slot.SetParent(transform, false);
         slot.localPosition = drumPosition;
         drum = new ReelView(reelPrefab, slot, cam, baseRot);
-        var drumRoot = FindDeep(drum.root, "Drum");
-        foreach (var r in drum.root.GetComponentsInChildren<Renderer>(true))
+        var drumRoot = FindDeep(drum.Root, "Drum");
+        foreach (var r in drum.Root.GetComponentsInChildren<Renderer>(true))
             if (!r.transform.IsChildOf(drumRoot)) r.enabled = false;
 
         level = new ToyNumber("LevelNumber", digits, transform, digitHeight, numberWidth);
-        level.root.localPosition = levelPosition;
+        level.Root.localPosition = levelPosition;
         box = new ToyNumber("BoxNumber", digits, transform, digitHeight, numberWidth);
-        box.root.localPosition = boxPosition;
+        box.Root.localPosition = boxPosition;
+        foreach (var r in GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = ShadowCastingMode.Off;
 
         var white = Texture2D.whiteTexture;
         dim = new GameObject("TargetDim").AddComponent<SpriteRenderer>();
         dim.sprite = Sprite.Create(white, new Rect(0, 0, white.width, white.height), new Vector2(0.5f, 0.5f), white.width);
-        dim.transform.position = new Vector3(0f, 0f, -4f);
+        dim.transform.position = new Vector3(0f, 0f, DimDepth);
         dim.transform.localScale = new Vector3(60f, 40f, 1f);
         dim.enabled = false;
     }
@@ -90,14 +90,12 @@ public class TargetBoard : MonoBehaviour
         else box.Set(boxNumber.ToString(), Color.white);
     }
 
-    // flashes, in red, the box that has to be solved first
     public void ShowHint(long boxNumber)
     {
         hintBox = boxNumber;
         hintUntil = Time.time + 1.2f;
     }
 
-    // ignored while the drum is spinning to a new target
     public void SetTarget(int symbol)
     {
         if (!spinning) offset = symbol;
@@ -111,18 +109,14 @@ public class TargetBoard : MonoBehaviour
 
     public void CancelSpin() => spinning = freeSpin = false;
 
-    // slow down and stop exactly on the symbol
     public IEnumerator SpinTo(int symbol)
     {
         spinning = true;
         freeSpin = false;
-        double from = offset;
-        long start = (long)System.Math.Floor(offset);
-        // enough extra turns that the cubic ease starts at about the free spin speed
-        long to = start + 16 + ReelState.Mod(symbol - start, 8);
-        for (float t = 0f; t < 1f; t += Time.deltaTime / landDuration)
+        var brake = new DrumBrake(offset, spinSpeed, symbol, 8, landDuration);
+        for (float t = Time.deltaTime; t < brake.Duration; t += Time.deltaTime)
         {
-            offset = from + (to - from) * (1 - System.Math.Pow(1 - t, 3));
+            offset = brake.At(t);
             yield return null;
         }
         offset = symbol;
@@ -133,7 +127,7 @@ public class TargetBoard : MonoBehaviour
     public IEnumerator ZoomIn() => Zoom(1f);
     public IEnumerator ZoomOut() => Zoom(0f);
 
-    IEnumerator Zoom(float goal)
+    private IEnumerator Zoom(float goal)
     {
         float from = zoom;
         for (float t = 0f; t < 1f; t += Time.deltaTime / zoomDuration)
@@ -144,53 +138,40 @@ public class TargetBoard : MonoBehaviour
         zoom = goal;
     }
 
-    void LateUpdate()
+    private void LateUpdate()
     {
         if (drum == null) return;
         float now = Time.time;
         if (freeSpin) offset += spinSpeed * Time.deltaTime;
 
-        // narrow screens get a smaller close-up
         float halfWidth = (zoomPosition.z - cam.transform.position.z) * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * cam.aspect;
         float zoomScale = Mathf.Min(1f, halfWidth / 3f);
 
         float arc = Mathf.Sin(Mathf.PI * zoom);
-        if (zoom > 0f)
-        {
-            // Travel in the close-up plane. The home pose is first projected onto that
-            // plane (it looks identical), so the board never dips behind the black sheet.
-            Vector3 eye = cam.transform.position;
-            float k = (zoomPosition.z - eye.z) / (homePosition.z - eye.z);
-            Vector3 start = eye + (homePosition - eye) * k;
-            transform.position = Vector3.Lerp(start, zoomPosition, zoom) + new Vector3(0f, 0.2f * arc, 0f);
-            transform.localScale = Vector3.Lerp(homeScale * k, Vector3.one * zoomScale, zoom);
-        }
-        else
-        {
-            transform.position = homePosition;
-            transform.localScale = homeScale;
-        }
-        // it hangs on its beads, so it keeps swaying a little
+        Vector3 eye = cam.transform.position;
+        float k = (RestDepth - eye.z) / (homePosition.z - eye.z);
+        Vector3 rest = eye + (homePosition - eye) * k;
+        transform.position = Vector3.Lerp(rest, zoomPosition, zoom) + new Vector3(0f, 0.2f * arc, 0f);
+        transform.localScale = Vector3.Lerp(homeScale * k, Vector3.one * zoomScale, zoom);
         transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Sin(now * 1.3f) * 0.7f * (1f - zoom) + 6f * arc);
 
         float l = (now - landedAt) / 0.7f;
         float pop = l < 1f ? Mathf.Sin(l * Mathf.PI * 3f) * (1f - l) : 0f;
         var pose = ReelPose.Rest;
         float glow = 1.35f + (l < 1f ? 1.2f * (1f - l) : 0f);
-        pose.tint = new Color(glow, glow, glow * 0.9f);
-        pose.tintAmount = 1f;
+        pose.Tint = new Color(glow, glow, glow * 0.9f);
+        pose.TintAmount = 1f;
         drum.Show(offset, 0, Vector3.zero, 0f, drumScale * (1f + 0.12f * pop), 1f, 1f, drumRot, background, pose);
 
         dim.enabled = zoom > 0.001f;
-        // fully black well before the close-up ends, and back again on the way out
         dim.color = new Color(0f, 0f, 0f, Darkness);
 
         float t = (now - levelPunchAt) / 0.8f;
-        level.root.localScale = Vector3.one * (t < 1f ? 1f + 0.55f * Mathf.Sin(Mathf.PI * t) * (1f - t * 0.5f) : 1f);
-        box.root.localScale = Vector3.one * (now < hintUntil ? 1.2f + 0.15f * Mathf.Sin(now * 18f) : 1f);
+        level.Root.localScale = Vector3.one * (t < 1f ? 1f + 0.55f * Mathf.Sin(Mathf.PI * t) * (1f - t * 0.5f) : 1f);
+        box.Root.localScale = Vector3.one * (now < hintUntil ? 1.2f + 0.15f * Mathf.Sin(now * 18f) : 1f);
     }
 
-    static Transform FindDeep(Transform t, string name)
+    private static Transform FindDeep(Transform t, string name)
     {
         if (t.name == name) return t;
         foreach (Transform c in t)

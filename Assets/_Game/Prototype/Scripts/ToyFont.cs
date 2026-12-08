@@ -1,18 +1,15 @@
 using UnityEngine;
 
-// Screen text in the daubed toy lettering, for the few messages drawn with IMGUI.
 public static class ToyFont
 {
-    const string Glyphs = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/.:!?-+%,";
-    const int Columns = 10;
-    const float Advance = 0.58f, Aspect = 0.8f;
+    private const string Glyphs = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/.:!?-+%,";
+    private const int Columns = 10;
+    private const float Advance = 0.58f, Aspect = 0.8f;
 
-    // set once by the game with the letter sheet
-    public static Texture2D Sheet;
+    public static Texture2D Sheet { get; set; }
 
     public static float Width(string text, float height) => text.Length * height * Advance;
 
-    // centre: middle of the line, in GUI coordinates
     public static void Draw(string text, Vector2 centre, float height, Color colour, float maxWidth = float.MaxValue)
     {
         if (Sheet == null || string.IsNullOrEmpty(text)) return;
@@ -34,7 +31,6 @@ public static class ToyFont
         GUI.color = old;
     }
 
-    // a painted label on a dark scrap that acts as a button
     public static bool Button(Rect area, string text, Color colour)
     {
         var old = GUI.color;

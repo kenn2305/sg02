@@ -3,28 +3,25 @@ using UnityEngine;
 
 public class ReelView
 {
-    public readonly Transform root;
-    readonly Transform drum;
-    readonly Quaternion drumBase;
-    readonly float angle0, step, front;
-    // faces round the drum: 8 for a normal box, fewer for Special, Debuff and Boss boxes
-    readonly int faces;
-    // turns the drum so this model shows the same picture as the original reel for the same symbol
-    readonly int symbolShift;
-    readonly List<(Renderer r, int i, int id, Color c)> parts = new();
-    readonly List<(Renderer r, Material[] solid, Material[] fade)> sets = new();
-    bool faded;
+    public Transform Root { get; }
+    private readonly Transform drum;
+    private readonly Quaternion drumBase;
+    private readonly float angle0, step, front;
+    private readonly int faces;
+    private readonly int symbolShift;
+    private readonly List<(Renderer r, int i, int id, Color c)> parts = new();
+    private readonly List<(Renderer r, Material[] solid, Material[] fade)> sets = new();
+    private bool faded;
 
-    static readonly MaterialPropertyBlock mpb = new();
-    static readonly Dictionary<Material, Material> fadeCache = new();
+    private static readonly MaterialPropertyBlock mpb = new();
+    private static readonly Dictionary<Material, Material> fadeCache = new();
 
-    // drumFaces: for drums repainted with another number of pictures than the model has Sym_ markers
     public ReelView(GameObject prefab, Transform parent, Camera cam, Quaternion baseRot, int symbolShift = 0, int drumFaces = 0)
     {
         this.symbolShift = symbolShift;
-        root = Object.Instantiate(prefab, parent).transform;
-        root.localRotation = baseRot;
-        drum = FindDeep(root, "Drum");
+        Root = Object.Instantiate(prefab, parent).transform;
+        Root.localRotation = baseRot;
+        drum = FindDeep(Root, "Drum");
         drumBase = drum.localRotation;
         faces = 0;
         foreach (Transform t in drum) if (t.name.StartsWith("Sym_")) faces++;
@@ -33,7 +30,6 @@ public class ReelView
         step = Mathf.DeltaAngle(angle0, AngleX(drum.Find("Sym_1").localPosition));
         if (drumFaces > 0)
         {
-            // the repainted drums share one layout (picture 0 at 180 degrees), whatever the old model had
             faces = drumFaces;
             angle0 = 180f;
             step = -360f / drumFaces;
@@ -41,7 +37,7 @@ public class ReelView
         front = AngleX(Quaternion.Inverse(drum.parent.rotation * drumBase) * -cam.transform.forward);
 
         int id = Shader.PropertyToID("_BaseColor");
-        foreach (var r in root.GetComponentsInChildren<Renderer>())
+        foreach (var r in Root.GetComponentsInChildren<Renderer>())
         {
             var solid = r.sharedMaterials;
             var fade = new Material[solid.Length];
@@ -52,18 +48,18 @@ public class ReelView
             }
             sets.Add((r, solid, fade));
         }
-        root.gameObject.SetActive(false);
+        Root.gameObject.SetActive(false);
     }
 
-    public void Hide() => root.gameObject.SetActive(false);
+    public void Hide() => Root.gameObject.SetActive(false);
 
     public void Show(double offset, int phase, Vector3 pos, float yaw, float scale,
                      float bright, float alpha, Quaternion baseRot, Color bg, ReelPose pose)
     {
-        root.gameObject.SetActive(true);
-        root.localPosition = pos + pose.move * scale;
-        root.localRotation = Quaternion.Euler(pose.euler) * Quaternion.Euler(0, yaw, 0) * baseRot;
-        root.localScale = pose.squash * scale;
+        Root.gameObject.SetActive(true);
+        Root.localPosition = pos + pose.Move * scale;
+        Root.localRotation = Quaternion.Euler(pose.Euler) * Quaternion.Euler(0, yaw, 0) * baseRot;
+        Root.localScale = pose.Squash * scale;
 
         double om = (offset + phase + symbolShift) % faces;
         if (om < 0) om += faces;
@@ -79,7 +75,7 @@ public class ReelView
         foreach (var p in parts)
         {
             var c = Color.Lerp(bg, p.c, bright);
-            c = Color.Lerp(c, c * pose.tint, pose.tintAmount);
+            c = Color.Lerp(c, c * pose.Tint, pose.TintAmount);
             c.a = alpha;
             p.r.GetPropertyBlock(mpb, p.i);
             mpb.SetColor(p.id, c);
@@ -87,9 +83,9 @@ public class ReelView
         }
     }
 
-    static float AngleX(Vector3 v) => Mathf.Atan2(v.z, v.y) * Mathf.Rad2Deg;
+    private static float AngleX(Vector3 v) => Mathf.Atan2(v.z, v.y) * Mathf.Rad2Deg;
 
-    static Transform FindDeep(Transform t, string name)
+    private static Transform FindDeep(Transform t, string name)
     {
         if (t.name == name) return t;
         foreach (Transform c in t)
@@ -100,7 +96,7 @@ public class ReelView
         return null;
     }
 
-    static Material FadeCopy(Material src)
+    private static Material FadeCopy(Material src)
     {
         if (fadeCache.TryGetValue(src, out var m)) return m;
         m = new Material(src) { name = src.name + " (Fade)" };

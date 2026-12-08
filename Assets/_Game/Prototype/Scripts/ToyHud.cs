@@ -1,43 +1,39 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// The old toy board in the top left corner: a crayon health bar, one crayon cell
-// per token, both with their x/y label, the gold and SKIP.
-// All layers are pictures rendered in Blender on the same frame, so they line up.
 public class ToyHud : MonoBehaviour
 {
     [Header("Layers (all the same size)")]
-    [SerializeField] Texture2D board;
-    [SerializeField] Texture2D healthFill;
-    [SerializeField] Texture2D tokenFill;
-    [SerializeField] Texture2D skipLit;
-    [SerializeField] Texture2D blood;
-    [SerializeField] Texture2D lowHealthBlood;
+    [SerializeField] private Texture2D board;
+    [SerializeField] private Texture2D healthFill;
+    [SerializeField] private Texture2D tokenFill;
+    [SerializeField] private Texture2D skipLit;
+    [SerializeField] private Texture2D blood;
+    [SerializeField] private Texture2D lowHealthBlood;
     [Tooltip("Glyphs 0123456789/. daubed in dark paint")]
-    [SerializeField] Texture2D inkDigits;
+    [SerializeField] private Texture2D inkDigits;
 
     [Header("Placement")]
     [Tooltip("Width of the whole picture in world units")]
-    [SerializeField] float width = 3.89f;
-    [SerializeField] Vector2 cornerOffset = new Vector2(0.17f, 0f);
+    [SerializeField] private float width = 3.89f;
+    [SerializeField] private Vector2 cornerOffset = new Vector2(0.17f, 0f);
 
-    // the picture shows 4.6 board units, centred a little above the board
-    const float FrameUnits = 4.6f, FrameLift = 0.12f;
-    const float HealthLeft = -1.82f, HealthLength = 2.58f;
-    const float TokenLeft = -1.837f, TokenStep = 0.332f, TokenEnd = -0.02f;
-    const int Cells = 8;
+    private const float FrameUnits = 4.6f, FrameLift = 0.12f;
+    private const float HealthLeft = -1.82f, HealthLength = 2.58f;
+    private const float TokenLeft = -1.837f, TokenStep = 0.332f, TokenEnd = -0.02f;
+    private const int Cells = 8;
 
-    Camera cam;
-    float unit, pixelsPerUnit;
-    SpriteRenderer health, tokens, skip, skipBlood, low;
-    ToyNumber healthText, tokenText, goldText;
-    BoxCollider skipArea;
-    readonly Dictionary<long, Sprite> cuts = new Dictionary<long, Sprite>();
-    float shownHealth = -1f, shownCells = -1f;
-    float hurtAt = -10f, healAt = -10f, denyAt = -10f, popAt = -10f, goldAt = -10f;
-    int lastGold = int.MinValue;
-    int lastHealth = -1, lastTokens = -1;
-    bool lit;
+    private Camera cam;
+    private float unit, pixelsPerUnit;
+    private SpriteRenderer health, tokens, skip, skipBlood, low;
+    private ToyNumber healthText, tokenText, goldText;
+    private BoxCollider skipArea;
+    private readonly Dictionary<long, Sprite> cuts = new Dictionary<long, Sprite>();
+    private float shownHealth = -1f, shownCells = -1f;
+    private float hurtAt = -10f, healAt = -10f, denyAt = -10f, popAt = -10f, goldAt = -10f;
+    private int lastGold = int.MinValue;
+    private int lastHealth = -1, lastTokens = -1;
+    private bool lit;
 
     public void Init(Camera camera)
     {
@@ -45,7 +41,6 @@ public class ToyHud : MonoBehaviour
         unit = width / FrameUnits;
         pixelsPerUnit = board.width / width;
 
-        // negative orders: the black sheets of the zoom and the keypad (order 0) cover the HUD
         Layer("Board", board, -40);
         health = Layer("Health", healthFill, -39);
         tokens = Layer("Tokens", tokenFill, -39);
@@ -80,7 +75,6 @@ public class ToyHud : MonoBehaviour
         float healthPart = Mathf.Clamp01(hp / (float)Mathf.Max(1, hpMax));
         float cellPart = Mathf.Clamp01(have / (float)Mathf.Max(1, cap)) * Cells;
         if (shownHealth < 0f) { shownHealth = healthPart; shownCells = cellPart; }
-        // damage is rubbed out and new paint is drawn on, a little at a time
         shownHealth = Mathf.MoveTowards(shownHealth, healthPart, Time.unscaledDeltaTime * 0.7f);
         shownCells = Mathf.MoveTowards(shownCells, cellPart, Time.unscaledDeltaTime * 3.5f);
 
@@ -95,16 +89,15 @@ public class ToyHud : MonoBehaviour
         healthText.Set(Mathf.RoundToInt(shownHealth * hpMax) + "/" + hpMax, red);
         tokenText.Set(have + "/" + cap, Color.white);
         float pop = (now - popAt) / 0.35f;
-        tokenText.root.localScale = Vector3.one * (pop < 1f ? 1f + 0.35f * Mathf.Sin(Mathf.PI * pop) : 1f);
-        // gold can go below zero: the figure turns red (the digit sheet has no minus sign)
+        tokenText.Root.localScale = Vector3.one * (pop < 1f ? 1f + 0.35f * Mathf.Sin(Mathf.PI * pop) : 1f);
         if (lastGold != int.MinValue && gold != lastGold) goldAt = now;
         lastGold = gold;
         float gp = (now - goldAt) / 0.35f;
-        goldText.root.localScale = Vector3.one * (gp < 1f ? 1f + 0.3f * Mathf.Sin(Mathf.PI * gp) : 1f);
+        goldText.Root.localScale = Vector3.one * (gp < 1f ? 1f + 0.3f * Mathf.Sin(Mathf.PI * gp) : 1f);
         goldText.Set(Mathf.Abs(gold).ToString(), gold < 0 ? new Color(1f, 0.35f, 0.3f) : Color.white);
     }
 
-    void LateUpdate()
+    private void LateUpdate()
     {
         if (cam == null) return;
         float now = Time.unscaledTime;
@@ -122,7 +115,6 @@ public class ToyHud : MonoBehaviour
         transform.position = new Vector3(-halfWidth + cornerOffset.x + width * 0.5f + shake + refuse,
                                          halfHeight - cornerOffset.y - height * 0.5f, 0f);
         transform.localScale = Vector3.one * swell;
-        // it hangs on its beads like the other boards
         transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Sin(now * 1.1f) * 0.5f);
 
         skip.enabled = lit;
@@ -131,13 +123,12 @@ public class ToyHud : MonoBehaviour
             float glow = 1.1f + 0.25f * Mathf.Sin(now * 7f);
             skip.color = new Color(glow, glow, glow, 1f);
         }
-        // a full bar rattles
         tokens.transform.localPosition = new Vector3(lit ? Mathf.Sin(now * 23f) * 0.008f : 0f, 0f, -0.001f);
     }
 
-    Vector3 Local(float x, float z) => new Vector3(x * unit, (z - FrameLift) * unit, 0f);
+    private Vector3 Local(float x, float z) => new Vector3(x * unit, (z - FrameLift) * unit, 0f);
 
-    SpriteRenderer Layer(string name, Texture2D texture, int order)
+    private SpriteRenderer Layer(string name, Texture2D texture, int order)
     {
         var r = new GameObject(name).AddComponent<SpriteRenderer>();
         r.transform.SetParent(transform, false);
@@ -146,8 +137,7 @@ public class ToyHud : MonoBehaviour
         return r;
     }
 
-    // shows a layer only up to a board position, keeping it aligned with the others
-    void Cut(SpriteRenderer target, Texture2D texture, float boardX, bool visible)
+    private void Cut(SpriteRenderer target, Texture2D texture, float boardX, bool visible)
     {
         target.enabled = visible;
         if (!visible) return;
@@ -163,10 +153,10 @@ public class ToyHud : MonoBehaviour
         target.sprite = sprite;
     }
 
-    ToyNumber Number(string name, float x, float z, float height, float maxWidth)
+    private ToyNumber Number(string name, float x, float z, float height, float maxWidth)
     {
         var n = new ToyNumber(name, inkDigits, transform, height * unit, maxWidth * unit, -30);
-        n.root.localPosition = Local(x, z) + new Vector3(0f, 0f, -0.01f);
+        n.Root.localPosition = Local(x, z) + new Vector3(0f, 0f, -0.01f);
         return n;
     }
 }

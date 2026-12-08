@@ -1,0 +1,64 @@
+using System;
+using System.Collections;
+using UnityEngine;
+
+public class LevelTransition
+{
+    private const float ShortestSpin = 1f, Admire = 1.2f;
+
+    private readonly MonoBehaviour host;
+    private readonly TargetBoard board;
+    private readonly ToyBurst burst;
+    private readonly ILevelRequests client;
+    private readonly Action closePad, failed;
+    private bool arrived;
+
+    public bool Running { get; private set; }
+
+    public LevelTransition(MonoBehaviour host, TargetBoard board, ToyBurst burst, ILevelRequests client, Action closePad, Action failed)
+    {
+        this.host = host;
+        this.board = board;
+        this.burst = burst;
+        this.client = client;
+        this.closePad = closePad;
+        this.failed = failed;
+    }
+
+    public void LevelArrived() => arrived = true;
+
+    public void Start(Func<bool> request, float delay)
+    {
+        if (!Running) host.StartCoroutine(Run(request, delay));
+    }
+
+    private IEnumerator Run(Func<bool> request, float delay)
+    {
+        Running = true;
+        closePad();
+        yield return new WaitForSeconds(delay);
+        yield return board.ZoomIn();
+
+        board.StartSpin();
+        arrived = false;
+        float since = Time.time;
+        bool asked = request();
+        while (asked && !arrived && client.Waiting) yield return null;
+
+        if (!arrived)
+        {
+            board.CancelSpin();
+            yield return board.ZoomOut();
+            Running = false;
+            failed();
+            yield break;
+        }
+
+        while (Time.time - since < ShortestSpin) yield return null;
+        yield return board.SpinTo(client.State.Target);
+        burst.Play(board.WindowPosition, Looks.Plain);
+        yield return new WaitForSeconds(Admire);
+        yield return board.ZoomOut();
+        Running = false;
+    }
+}
