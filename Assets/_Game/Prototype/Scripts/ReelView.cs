@@ -11,7 +11,11 @@ public class ReelView
     private readonly int symbolShift;
     private readonly List<(Renderer r, int i, int id, Color c)> parts = new();
     private readonly List<(Renderer r, Material[] solid, Material[] fade)> sets = new();
+    private readonly Dictionary<int, (Mesh mesh, Material[] mats)> originals = new();
     private bool faded;
+    private int paintedTarget = -1;
+    private Material paintOriginal;
+    private RenderTexture paintTexture;
 
     private static readonly MaterialPropertyBlock mpb = new();
     private static readonly Dictionary<Material, Material> fadeCache = new();
@@ -52,6 +56,71 @@ public class ReelView
     }
 
     public void Hide() => Root.gameObject.SetActive(false);
+
+    // Stamps the level's target icon (alpha-cut atlas, tile s = texture slot s) onto the blank jackpot slots of a boss drum.
+    // Texture slot of face f is (4 - f) mod 8; the target board shows target t as atlas slot (6 - t) mod 8; slots are 512 px wide.
+    public void Retarget(int target, Texture icons, int[] jackpotFaces)
+    {
+        if (target == paintedTarget || icons == null) return;
+        paintedTarget = target;
+        var r = drum.GetComponent<Renderer>();
+        int at = sets.FindIndex(x => x.r == r);
+        paintOriginal ??= sets[at].solid[0];
+        var baseTex = paintOriginal.mainTexture;
+        if (paintTexture != null) paintTexture.Release();
+        paintTexture = new RenderTexture(baseTex.width, baseTex.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
+        {
+            useMipMap = true, autoGenerateMips = false, filterMode = FilterMode.Trilinear, anisoLevel = 8,   // the stock drum textures are mipmapped; without this the stamped faces look soft
+        };
+        Graphics.Blit(baseTex, paintTexture);
+
+        float slot = baseTex.width / 8f, from = (((6 - target) % 8 + 8) % 8) * slot;
+        var prev = RenderTexture.active;
+        RenderTexture.active = paintTexture;
+        GL.PushMatrix();
+        GL.LoadPixelMatrix(0, paintTexture.width, paintTexture.height, 0);
+        foreach (int face in jackpotFaces)
+        {
+            float to = (((4 - face) % 8 + 8) % 8) * slot - slot / 2f;
+            // slot 0 straddles the texture's wrap, so its left half is drawn again at the far end
+            Graphics.DrawTexture(new Rect(to, 0, slot, paintTexture.height), icons, new Rect(from / icons.width, 0, slot / icons.width, 1f), 0, 0, 0, 0);
+            if (to < 0f) Graphics.DrawTexture(new Rect(to + paintTexture.width, 0, slot, paintTexture.height), icons, new Rect(from / icons.width, 0, slot / icons.width, 1f), 0, 0, 0, 0);
+        }
+        GL.PopMatrix();
+        RenderTexture.active = prev;
+        paintTexture.GenerateMips();
+
+        var m = new Material(paintOriginal) { mainTexture = paintTexture };
+        sets[at] = (r, new[] { m }, new[] { FadeCopy(m) });
+        r.sharedMaterials = faded ? sets[at].fade : sets[at].solid;
+    }
+
+    public void Reface(int face, Mesh mesh, Material[] mats)
+    {
+        var sym = drum.Find("Sym_" + face);
+        var r = sym.GetComponent<Renderer>();
+        var filter = sym.GetComponent<MeshFilter>();
+        int at = sets.FindIndex(s => s.r == r);
+        if (mesh == null)
+        {
+            if (!originals.TryGetValue(face, out var o)) return;
+            mesh = o.mesh;
+            mats = o.mats;
+            originals.Remove(face);
+        }
+        else if (!originals.ContainsKey(face)) originals[face] = (filter.sharedMesh, sets[at].solid);
+
+        filter.sharedMesh = mesh;
+        var fade = new Material[mats.Length];
+        for (int i = 0; i < mats.Length; i++) fade[i] = FadeCopy(mats[i]);
+        sets[at] = (r, mats, fade);
+        r.sharedMaterials = faded ? fade : mats;
+        r.SetPropertyBlock(null);
+
+        int id = Shader.PropertyToID("_BaseColor");
+        parts.RemoveAll(p => p.r == r);
+        for (int i = 0; i < mats.Length; i++) parts.Add((r, i, id, mats[i].GetColor(id)));
+    }
 
     public void Show(double offset, int phase, Vector3 pos, float yaw, float scale,
                      float bright, float alpha, Quaternion baseRot, Color bg, ReelPose pose)

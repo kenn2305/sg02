@@ -15,10 +15,13 @@ public class ReelRun
     public int Hp { get; private set; } = ReelRules.HpMax;
     public int Tokens { get; private set; }
     public int Gold { get; private set; }
+    public int ShopRerolls { get; private set; }
+    public int ShopPrice => ReelRules.ShopRerollPrice(ShopRerolls);
     public int Poison { get; private set; }
     public int Rain { get; private set; }
     public int Haunted { get; private set; }
     public int Imposter { get; private set; }
+    public int Betrayer { get; private set; }
     public long LastMiss { get; private set; } = -1;
     public long BounceReel { get; private set; } = -1;
     public long SpecialReel { get; private set; } = -1;
@@ -44,6 +47,7 @@ public class ReelRun
         Level = level;
         ReelCount = reelCount;
         Target = (Target + Random.Range(1, 8)) % 8;
+        ShopRerolls = 0;
         done.Clear();
         ClearMiss();
         StopBounce();
@@ -52,18 +56,29 @@ public class ReelRun
     public void Restart()
     {
         Hp = ReelRules.HpMax;
-        Tokens = Gold = Poison = Rain = Haunted = Imposter = 0;
+        Tokens = Gold = Poison = Rain = Haunted = Imposter = Betrayer = ShopRerolls = 0;
         ClearSpecial();
     }
 
     public void SetHp(int value) => Hp = value;
     public void SetTokens(int value) => Tokens = value;
     public void SetGold(int value) => Gold = value;
+    public void BuyShopReroll() { ChangeGold(-ShopPrice, "shop_reroll"); ShopRerolls++; }
 
     public void CursePoison(int turns) => Poison = turns;
     public void CurseHaunted(int turns) => Haunted = turns;
     public void CurseImposter(int turns) => Imposter = turns;
+    public void CurseBetrayer(int turns) => Betrayer = turns;
     public void StartRain(int turns) => Rain = turns;
+    public void Revive(long reel) => done.Remove(reel);
+
+    public JObject Betray()
+    {
+        if (Betrayer <= 0) return null;
+        Betrayer--;
+        int hp = ChangeHp(-(int)Math.Ceiling(ReelRules.HpMax * ReelRules.BetrayerDamage), "betrayer");
+        return new JObject { ["hp"] = hp, ["tokens"] = -LoseTokens(ReelRules.BetrayerTokens, "betrayer") };
+    }
 
     public void SpendPoisonTurn()
     {
@@ -182,8 +197,11 @@ public class ReelRun
         Haunted -= more;
         int last = Math.Min(turns - cut - more, Imposter);
         Imposter -= last;
-        Record("cleanse", cut + more + last, "cleanse");
-        return cut + more + last;
+        int rest = Math.Min(turns - cut - more - last, Betrayer);
+        Betrayer -= rest;
+        int cleared = cut + more + last + rest;
+        Record("cleanse", cleared, "cleanse");
+        return cleared;
     }
 
     public bool DrawHit()

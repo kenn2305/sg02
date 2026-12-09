@@ -23,31 +23,58 @@ public class LevelTransition
         this.client = client;
         this.closePad = closePad;
         this.failed = failed;
+        board.ShopReroll = BuyReroll;
     }
+
+    private void BuyReroll()
+    {
+        var s = client.State;
+        bool bought = !client.Waiting && s.Gold >= s.ShopPrice && client.ShopReroll();
+        board.ShopPoke(bought);
+    }
+
+    private void ShowShopInfo() => board.ShopInfo(client.State);
 
     public void LevelArrived() => arrived = true;
 
-    public void Start(Func<bool> request, float delay)
+    public bool ShopOpen => Running && board.ShopWaiting;
+
+    public void ClickShop(UnityEngine.Vector2 screen) => board.ShopClick(screen);
+
+    public void Start(Func<bool> request, float delay, bool shop = false)
     {
-        if (!Running) host.StartCoroutine(Run(request, delay));
+        if (!Running) host.StartCoroutine(Run(request, delay, shop && board.HasShop));
     }
 
-    private IEnumerator Run(Func<bool> request, float delay)
+    private IEnumerator Run(Func<bool> request, float delay, bool shop)
     {
         Running = true;
         closePad();
         yield return new WaitForSeconds(delay);
         yield return board.ZoomIn();
 
+        if (shop)
+        {
+            ShowShopInfo();
+            yield return board.EnterShop();
+            yield return board.LeaveShop(ShowShopInfo);
+        }
+
         board.StartSpin();
         arrived = false;
         float since = Time.time;
         bool asked = request();
+        if (shop)
+        {
+            yield return new WaitForSeconds(0.25f);
+            board.ReleaseShopFace();
+        }
         while (asked && !arrived && client.Waiting) yield return null;
 
         if (!arrived)
         {
             board.CancelSpin();
+            board.ReleaseShopFace();
             yield return board.ZoomOut();
             Running = false;
             failed();

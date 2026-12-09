@@ -18,17 +18,49 @@ public static class LevelLayout
         bool held = run.SpecialReel >= 0;
         run.Kinds.Clear();
         run.ClearSpecial();
+        if (held) SpecialBoxes.Place(run, run.SpecialSuper, run.SpecialImposter);
+        if (run.Level < ReelRules.DebuffFrom) return;
         int gap = run.Level >= ReelRules.BossLateFrom ? ReelRules.BossEveryLate : ReelRules.BossEvery;
-        for (long i = 0; i < run.ReelCount; i++) if ((i + 1) % gap == 0) run.Kinds[i] = "boss";
-        if (run.Level >= ReelRules.DebuffFrom)
+        for (long i = gap - 1; i < run.ReelCount; i += gap) run.Kinds[i] = "boss";
+        double share = Math.Min(ReelRules.HostileShareMax, ReelRules.HostileShare + ReelRules.HostileGrowth * (run.Level - ReelRules.DebuffFrom));
+        int want = Math.Min((int)Math.Max(1, Math.Ceiling(run.ReelCount * share) - run.ReelCount / gap), HostileRoom(run));
+        var pool = new List<long>();
+        for (long i = 0; i < run.ReelCount; i++) if (!run.Kinds.ContainsKey(i) && i != run.SpecialReel) pool.Add(i);
+        for (int n = 0; n < want && pool.Count > 0; n++) run.Kinds[Take(pool)] = "debuff";
+    }
+
+    public static void Spawn(ReelRun run, bool lurking, double specialRate, double superShare)
+    {
+        if (run.Done.Count >= run.ReelCount) return;
+        bool hostiles = run.Level >= ReelRules.DebuffFrom;
+        double boss = hostiles ? ReelRules.BossSpawn : 0;
+        double debuff = hostiles ? Math.Min(ReelRules.DebuffSpawnMax, ReelRules.DebuffSpawn + ReelRules.DebuffGrowth * (run.Level - ReelRules.DebuffFrom)) : 0;
+        double roll = Random.value;
+        if (roll < specialRate) SpecialBoxes.Drop(run, lurking, superShare);
+        else if (roll < specialRate + boss) Grow(run, "boss");
+        else if (roll < specialRate + boss + debuff) Grow(run, "debuff");
+    }
+
+    public static List<long> Ahead(ReelRun run)
+    {
+        var pool = new List<long>();
+        int seen = 0;
+        for (long i = run.NextReel(); i < run.ReelCount && seen < ReelRules.SpawnReach; i++)
         {
-            var pool = new List<long>();
-            for (long i = 0; i < run.ReelCount; i++) if (!run.Kinds.ContainsKey(i)) pool.Add(i);
-            double share = Math.Min(ReelRules.HostileShareMax, ReelRules.HostileShare + ReelRules.HostileGrowth * (run.Level - ReelRules.DebuffFrom));
-            int want = Math.Min((int)Math.Max(1, Math.Ceiling(run.ReelCount * share) - run.ReelCount / gap), HostileRoom(run));
-            for (int n = 0; n < want && pool.Count > 0; n++) run.Kinds[Take(pool)] = "debuff";
+            if (run.IsDone(i)) continue;
+            seen++;
+            if (!run.Kinds.ContainsKey(i) && i != run.SpecialReel && i != run.BounceReel && i != run.LastMiss) pool.Add(i);
         }
-        if (held) SpecialBoxes.Place(run, run.SpecialSuper, -1, run.SpecialImposter);
+        return pool;
+    }
+
+    private static void Grow(ReelRun run, string kind)
+    {
+        var pool = Ahead(run);
+        if (pool.Count == 0 || HostileRoom(run) <= 0) return;
+        long box = Take(pool);
+        run.Kinds[box] = kind;
+        run.RecordBox("box", box, kind, "spawn");
     }
 
     public static int HostileRoom(ReelRun run) =>
@@ -40,7 +72,7 @@ public static class LevelLayout
         var pool = new List<long>();
         for (long i = first + 1; i < run.ReelCount; i++)
             if (!run.IsDone(i) && !run.Kinds.ContainsKey(i) && run.SpecialReel != i) pool.Add(i);
-        int want = Math.Min((int)Math.Ceiling((run.ReelCount - first - 1) * share), HostileRoom(run)), turned = 0;
+        int want = Math.Max(1, Math.Min((int)Math.Ceiling((run.ReelCount - first - 1) * share), HostileRoom(run))), turned = 0;
         for (int n = 0; n < want && pool.Count > 0; n++, turned++)
         {
             long box = Take(pool);
@@ -48,6 +80,23 @@ public static class LevelLayout
             run.RecordBox("box", box, "debuff", source);
         }
         return turned;
+    }
+
+    public static int Revive(ReelRun run, string source)
+    {
+        var pool = run.Done.OrderBy(i => i).ToList();
+        int want = (int)Math.Ceiling(pool.Count * ReelRules.ZombieShare), risen = 0;
+        for (int n = 0; n < want && pool.Count > 0; n++, risen++)
+        {
+            long box = Take(pool);
+            run.Revive(box);
+            run.Kinds.Remove(box);
+            double roll = Random.value;
+            string kind = roll < ReelRules.ZombieBoss ? "boss" : roll < ReelRules.ZombieBoss + ReelRules.ZombieDebuff ? "debuff" : "";
+            if (kind != "") run.Kinds[box] = kind;
+            run.RecordBox("revive", box, kind, source);
+        }
+        return risen;
     }
 
     public static string Haunt(ReelRun run, long reel)

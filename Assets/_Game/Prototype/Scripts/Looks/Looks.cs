@@ -3,6 +3,7 @@ using System.Collections.Generic;
 public static class Looks
 {
     public static readonly EffectLook Plain = new PlainLook();
+    public static readonly EffectLook Betrayed = new BetrayedLook();
 
     private static readonly Dictionary<string, EffectLook> Known = new Dictionary<string, EffectLook>
     {
@@ -17,6 +18,7 @@ public static class Looks
         ["haunted"] = new HauntedLook(),
         ["zombie"] = new ZombieLook(),
         ["imposter"] = new ImposterLook(),
+        ["betrayer"] = new BetrayerLook(),
         ["gold"] = new GoldLook(),
         ["pack"] = new PackLook(),
         ["heal"] = new HealLook(),

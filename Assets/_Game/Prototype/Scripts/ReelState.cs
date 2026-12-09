@@ -99,6 +99,12 @@ public class ReelState
         ResultAt = Time.time;
     }
 
+    public void React(EffectLook look)
+    {
+        Look = look;
+        ResultAt = Time.time;
+    }
+
     public void SetDone(int symbol)
     {
         Result = symbol;

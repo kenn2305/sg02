@@ -3,7 +3,7 @@ using Newtonsoft.Json.Linq;
 
 public static class BoxCounter
 {
-    private static readonly string[] Names = { "NORMAL", "MINI BOSS", "BOSS", "SPECIAL", "SUPER" };
+    private static readonly string[] Names = { "NORMAL", "MINI BOSS", "BOSS", "GIFT", "SUPER GIFT" };
 
     public static string[] Count(long reelCount, JObject kinds, ICollection<long> solved)
     {

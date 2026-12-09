@@ -54,10 +54,22 @@ public class BoxModels
         return set[(int)((hash >> 20) % (ulong)set.Length)];
     }
 
+    public int Target { get; set; }
+
     public ReelView View(int slot, int model)
     {
         var view = pool[slot][model];
-        if (view != null) return view;
+        if (view == null) view = Create(slot, model);
+        if (Uses(BoxModelSet.Boss, model)) view.Retarget(Target, TargetTexture, BossJackpot);
+        else if (Uses(BoxModelSet.MiniBoss, model)) view.Retarget(Target, TargetTexture, MiniJackpot);
+        return view;
+    }
+
+    private static readonly int[] BossJackpot = Drums.BossFaces.Jackpot, MiniJackpot = Drums.MiniBossFaces.Jackpot;
+    public Texture TargetTexture { get; set; }
+
+    private ReelView Create(int slot, int model)
+    {
         bool baked = Uses(BoxModelSet.Normal, model);
         bool eightFaced = Uses(BoxModelSet.MiniBoss, model) || Uses(BoxModelSet.Boss, model);
         return pool[slot][model] = new ReelView(prefabs[model], parent, cam, baseRotation, baked ? BakedShift : 0, eightFaced ? 8 : 0);

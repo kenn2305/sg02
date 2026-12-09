@@ -7,12 +7,13 @@ function settings()
         clear_heal    = 20,
         token_code    = "insurance_token",
         token_cap     = 8,
-        token_on_miss = 0.25,
+        token_on_hit  = 0.20,
+        token_on_miss = 0.15,
         skip_heal     = 50,
-        bag           = 8,
-        bag_hits      = 2,
+        bag           = 4,
+        bag_hits      = 1,
 
-        bounce_chance = 0.20,
+        bounce_chance = 0.15,
 
         debuff_from   = 3,
         hostile_share = 0.40,
@@ -21,13 +22,18 @@ function settings()
         boss_every    = 5,
         boss_late_from = 15,
         boss_every_late = 4,
+        debuff_spawn  = 0.25,
+        debuff_growth = 0.015,
+        debuff_spawn_max = 0.40,
+        boss_spawn    = 0.10,
         hostile_max   = 0.70,
-        special_chance = 0.20,
-        special_reach = 2,
-        super_chance  = 0.15,
-        special_on_debuff = 0.10,
+        special_chance = 0.30,
+        super_chance  = 0.20,
+        spawn_reach   = 3,
+        free_tokens   = 1,
 
         gold_code     = "gold_coin",
+        gold_floor    = 0,
         gold_roll     = 20,
         gold_pack     = 15,
         gold_skip     = 10,
@@ -45,6 +51,7 @@ function settings()
         complete_share_super = 0.20,
 
         win_chance    = 0.15,
+        boss_win_chance = 0.05,
         win_gold      = 5,
         win_tokens    = 3,
         win_heal      = 0.10,
@@ -54,7 +61,7 @@ function settings()
         thief_tokens  = 1,
         lock_tokens   = 3,
         collector_tokens = 4,
-        skull_share   = 0.02,
+        skull_share   = 0.10,
         poison_turns  = 10,
         poison_share  = 0.02,
         poison_hurt   = 20,
@@ -66,6 +73,11 @@ function settings()
         haunt_boss    = 0.10,
         haunted_turns = 10,
         zombie_share  = 0.10,
+        zombie_debuff = 0.20,
+        zombie_boss   = 0.15,
+        betrayer_turns  = 10,
+        betrayer_damage = 0.10,
+        betrayer_tokens = 2,
         imposter_turns  = 20,
         imposter_chance = 0.50,
         imposter_gold   = 0.20,
@@ -186,6 +198,7 @@ function prepare(state, cfg, now)
     if type(state.poison) ~= "number" then state.poison = 0 end
     if type(state.rain) ~= "number" then state.rain = 0 end
     if type(state.imposter) ~= "number" then state.imposter = 0 end
+    if type(state.betrayer) ~= "number" then state.betrayer = 0 end
     if type(state.haunted) ~= "number" then state.haunted = state.haunted == true and cfg.haunted_turns or 0 end
     if type(state.kinds) ~= "table" and state.level and state.reel_count then build_kinds(state, cfg) end
 end
@@ -229,6 +242,7 @@ function reels_for(level)
 end
 
 function go_to_level(state, level, cfg)
+    state.shop_rerolls = 0
     state.level      = level
     state.reel_count = reels_for(level)
     state.target     = new_target(state)
@@ -236,6 +250,13 @@ function go_to_level(state, level, cfg)
     state.last_miss  = nil
     state.bounce_reel = nil
     build_kinds(state, cfg)
+end
+
+-- Shop reroll price: 2,2,3,3,4,4,5,5,6,6 then +1 every 4 rerolls; back to 2 on every new level (card-system.md)
+function shop_price(state)
+    local n = state.shop_rerolls or 0
+    if n < 10 then return 2 + math.floor(n / 2) end
+    return 6 + math.floor((n - 8) / 4)
 end
 
 function finish_level(state, cfg)
@@ -249,8 +270,8 @@ function die_if_empty(state, cfg)
     if state.hp > 0 then return false end
     state.hp = 0
     if state.tokens >= cfg.token_cap then return false end
-    state.hp, state.tokens, state.gold = cfg.hp_max, 0, 0
-    state.poison, state.rain, state.haunted, state.imposter = 0, 0, 0, 0
+    state.hp, state.tokens, state.gold, state.shop_rerolls = cfg.hp_max, 0, 0, 0
+    state.poison, state.rain, state.haunted, state.imposter, state.betrayer = 0, 0, 0, 0, 0
     state.special = nil
     go_to_level(state, 1, cfg)
     return true
@@ -263,24 +284,54 @@ function hostile_room(state, cfg)
 end
 
 function build_kinds(state, cfg)
-    local n = state.reel_count
     local held = state.special
     state.kinds, state.special = {}, nil
+    if held then place_special(state, cfg, held.super, held.imposter) end
+    if state.level < cfg.debuff_from then return end
+    local n = state.reel_count
     local gap = state.level >= cfg.boss_late_from and cfg.boss_every_late or cfg.boss_every
+    for i = gap - 1, n - 1, gap do state.kinds[key(i)] = "boss" end
+    local share = math.min(cfg.hostile_share_max, cfg.hostile_share + cfg.hostile_growth * (state.level - cfg.debuff_from))
+    local want = math.min(math.max(1, math.ceil(n * share) - math.floor(n / gap)), hostile_room(state, cfg))
+    local pool = {}
     for i = 0, n - 1 do
-        if (i + 1) % gap == 0 then state.kinds[key(i)] = "boss" end
+        if not state.kinds[key(i)] and not (state.special and state.special.reel == i) then pool[#pool + 1] = i end
     end
-    if state.level >= cfg.debuff_from then
-        local share = math.min(cfg.hostile_share_max, cfg.hostile_share + cfg.hostile_growth * (state.level - cfg.debuff_from))
-        local bosses = math.floor(n / gap)
-        local want = math.min(math.max(1, math.ceil(n * share) - bosses), hostile_room(state, cfg))
-        local pool = {}
-        for i = 0, n - 1 do if state.kinds[key(i)] ~= "boss" then pool[#pool + 1] = i end end
-        for _ = 1, math.min(want, #pool) do
-            state.kinds[key(take(state, pool))] = "debuff"
+    for _ = 1, math.min(want, #pool) do state.kinds[key(take(state, pool))] = "debuff" end
+end
+
+function ahead(state, cfg)
+    local pool, seen, i = {}, 0, next_reel(state)
+    while i < state.reel_count and seen < cfg.spawn_reach do
+        local k = key(i)
+        if not state.done[k] then
+            seen = seen + 1
+            if state.kinds[k] == nil and not (state.special and state.special.reel == i)
+               and i ~= state.bounce_reel and i ~= state.last_miss then pool[#pool + 1] = i end
         end
+        i = i + 1
     end
-    if held then place_special(state, cfg, held.super, nil, held.imposter) end
+    return pool
+end
+
+function grow(state, cfg, kind)
+    local pool = ahead(state, cfg)
+    if #pool == 0 or hostile_room(state, cfg) <= 0 then return end
+    local box = take(state, pool)
+    state.kinds[key(box)] = kind
+    record_box(state, "box", box, kind, "spawn")
+end
+
+function spawn(state, cfg, lurking)
+    if state.correct >= state.reel_count then return end
+    local hostiles = state.level >= cfg.debuff_from
+    local boss = hostiles and cfg.boss_spawn or 0
+    local debuff = hostiles and math.min(cfg.debuff_spawn_max, cfg.debuff_spawn + cfg.debuff_growth * (state.level - cfg.debuff_from)) or 0
+    local special = god_value(state, cfg, "special_rate", cfg.special_chance)
+    local r = chance(state)
+    if r < special then drop_special(state, cfg, lurking)
+    elseif r < special + boss then grow(state, cfg, "boss")
+    elseif r < special + boss + debuff then grow(state, cfg, "debuff") end
 end
 
 function infect(state, cfg, share, source)
@@ -290,7 +341,7 @@ function infect(state, cfg, share, source)
         if not state.done[k] and state.kinds[k] == nil
            and not (state.special and state.special.reel == i) then pool[#pool + 1] = i end
     end
-    local want = math.min(math.ceil((state.reel_count - first - 1) * share), hostile_room(state, cfg))
+    local want = math.max(1, math.min(math.ceil((state.reel_count - first - 1) * share), hostile_room(state, cfg)))
     local turned = 0
     for _ = 1, math.min(want, #pool) do
         local box = take(state, pool)
@@ -299,6 +350,26 @@ function infect(state, cfg, share, source)
         turned = turned + 1
     end
     return turned
+end
+
+function revive(state, cfg, source)
+    local pool = {}
+    for i = 0, state.reel_count - 1 do if state.done[key(i)] then pool[#pool + 1] = i end end
+    local want, risen = math.ceil(#pool * cfg.zombie_share), 0
+    for _ = 1, math.min(want, #pool) do
+        local box = take(state, pool)
+        local k = key(box)
+        state.done[k] = nil
+        state.correct = state.correct - 1
+        state.kinds[k] = nil
+        local r, kind = chance(state), ""
+        if r < cfg.zombie_boss then kind = "boss"
+        elseif r < cfg.zombie_boss + cfg.zombie_debuff then kind = "debuff" end
+        if kind ~= "" then state.kinds[k] = kind end
+        record_box(state, "revive", box, kind, source)
+        risen = risen + 1
+    end
+    return risen
 end
 
 function haunt(state, cfg, reel)
@@ -328,51 +399,31 @@ function roll_bounce(state, cfg)
     end
 end
 
-function window(state, cfg)
-    local first = next_reel(state)
-    return math.max(0, first - cfg.special_reach), math.min(state.reel_count - 1, first + cfg.special_reach)
-end
-
-function place_special(state, cfg, super, avoid, imposter)
-    local lo, hi = window(state, cfg)
-    local on_debuff = chance(state) < cfg.special_on_debuff
-    local pool = {}
-    for i = lo, hi do
-        local kind = state.kinds[key(i)]
-        local free = kind == nil or kind == "used_special" or kind == "used_super" or kind == "used_imposter"
-        if i ~= state.bounce_reel and i ~= avoid and (free or (kind == "debuff" and on_debuff)) then pool[#pool + 1] = i end
-    end
+function place_special(state, cfg, super, imposter)
+    local pool = ahead(state, cfg)
     if #pool == 0 then return false end
-    state.special = { reel = pool[rand(state, 1, #pool)], super = super == true, imposter = imposter == true }
+    state.special = { reel = take(state, pool), super = super == true, imposter = imposter == true }
     return true
 end
 
-function maybe_special(state, cfg, stopped, lurking)
+function drop_special(state, cfg, lurking)
     if state.special ~= nil then return end
-    if chance(state) >= god_value(state, cfg, "special_rate", cfg.special_chance) then return end
     local imposter = lurking and chance(state) < cfg.imposter_chance
     local super = not imposter and chance(state) < god_value(state, cfg, "super_chance", cfg.super_chance)
-    if place_special(state, cfg, super, stopped, imposter) then
+    if place_special(state, cfg, super, imposter) then
         record_box(state, "special", state.special.reel, super and "super" or "special", "drop")
     end
 end
 
-function give_boxes(state, want)
-    local pool = {}
-    for i = 0, state.reel_count - 1 do
-        if not state.done[key(i)] and i ~= state.special.reel then pool[#pool + 1] = i end
-    end
-    local picked = {}
-    for _ = 1, math.min(want, #pool) do
-        picked[#picked + 1] = take(state, pool)
-    end
-    table.sort(picked)
-    local solved = {}
-    for _, i in ipairs(picked) do
-        mark_done(state, i)
-        solved[#solved + 1] = { box = i + 1, kind = state.kinds[key(i)] }
-    end
-    return solved
+function tag(state, from, box)
+    for i = from, #state.events do state.events[i].at = box end
+end
+
+function betray(state, cfg)
+    if state.betrayer <= 0 then return nil end
+    state.betrayer = state.betrayer - 1
+    local hurt = change_hp(state, -math.ceil(cfg.hp_max * cfg.betrayer_damage), "betrayer")
+    return { hp = hurt, tokens = -lose_tokens(state, cfg.betrayer_tokens, "betrayer") }
 end
 
 function gold_reward(name, amount)
@@ -400,7 +451,7 @@ function special_rewards(cfg)
         end },
         { name = "complete", give = function(state, _, info, super)
             local share = super and cfg.complete_share_super or cfg.complete_share
-            info.solved = give_boxes(state, math.ceil(state.reel_count * share))
+            info.free = math.ceil(state.reel_count * share)
         end },
     }
 end
@@ -412,14 +463,49 @@ function imposter_bite(state, cfg, face)
     return { face = face, kind = "imposter", gold = -lost, hp = hurt }
 end
 
-function special_roll(state, cfg)
+function open_special(state, cfg, free)
     local sp = state.special
-    local face = pick(state, sp.super and cfg.reward_weights_super or cfg.reward_weights)
-    if sp.imposter then return imposter_bite(state, cfg, face) end
-    local reward = special_rewards(cfg)[face + 1]
-    local info = { face = face, kind = reward.name }
-    reward.give(state, cfg, info, sp.super)
+    local weights = sp.super and cfg.reward_weights_super or cfg.reward_weights
+    if free then weights = { weights[1], weights[2], weights[3], weights[4] } end
+    local face = pick(state, weights)
+    local info
+    if sp.imposter then
+        info = free and { face = face, kind = "dodged" } or imposter_bite(state, cfg, face)
+    else
+        local reward = special_rewards(cfg)[face + 1]
+        info = { face = face, kind = reward.name }
+        reward.give(state, cfg, info, sp.super)
+        info.betrayed = betray(state, cfg)
+    end
+    info.cleansed = sp.super and cleanse(state, cfg.cleanse_super) or 0
+    info.super = sp.super
     return info
+end
+
+function free_solve(state, cfg, want)
+    local solved = {}
+    for _ = 1, want do
+        if state.correct >= state.reel_count or state.hp <= 0 then break end
+        local box = next_reel(state)
+        local from = #state.events + 1
+        local entry = { box = box + 1 }
+        if state.special and state.special.reel == box then
+            entry.kind = state.special.super and "super" or "special"
+            entry.special = open_special(state, cfg, true)
+            mark_done(state, box)
+            use_special(state)
+        else
+            local kind = state.kinds[key(box)]
+            local hostile = kind == "boss" or kind == "debuff"
+            if hostile then entry.kind = kind end
+            mark_done(state, box)
+            if not hostile then add_tokens(state, cfg, cfg.free_tokens, "free") end
+        end
+        spawn(state, cfg, state.imposter > 0)
+        tag(state, from, box)
+        solved[#solved + 1] = entry
+    end
+    return solved
 end
 
 function special_skip(state, cfg)
@@ -487,8 +573,9 @@ function drum_effects(cfg, kind)
             damage_effect("red_sword", damage),
             damage_effect("card_collector", damage, cfg.collector_tokens),
             curse_effect("haunted", cfg.haunted_turns),
-            infect_effect("zombie", cfg.zombie_share),
+            { name = "zombie", apply = function(state, c, info) info.boxes = revive(state, c, "zombie") end },
             curse_effect("imposter", cfg.imposter_turns),
+            curse_effect("betrayer", cfg.betrayer_turns),
         }
     end
     return {
@@ -501,9 +588,20 @@ function drum_effects(cfg, kind)
 end
 
 function apply_effect(state, cfg, kind)
-    local face
-    if chance(state) < cfg.win_chance then face = 5 + rand(state, 0, 2) else face = rand(state, 0, 4) end
-    local effect = drum_effects(cfg, kind)[face + 1] or jackpot_effect()
+    local drum = drum_effects(cfg, kind)
+    local win = kind == "boss" and cfg.boss_win_chance or cfg.win_chance
+    -- the jackpot faces sit between the effect faces (the drum textures follow the same layout)
+    local faces = kind == "boss" and { effect = { 0, 1, 3, 4, 5, 7 }, jackpot = { 2, 6 } }
+        or { effect = { 0, 2, 3, 5, 7 }, jackpot = { 1, 4, 6 } }
+    local face, effect
+    if chance(state) < win then
+        face = faces.jackpot[rand(state, 1, #faces.jackpot)]
+        effect = jackpot_effect()
+    else
+        local pick = rand(state, 1, #drum)
+        face = faces.effect[pick]
+        effect = drum[pick]
+    end
     local info = { face = face, effect = effect.name }
     effect.apply(state, cfg, info)
     if effect.name == "win" then
@@ -519,8 +617,11 @@ function cleanse(state, n)
     state.haunted = state.haunted - more
     local last = math.min(n - cut - more, state.imposter)
     state.imposter = state.imposter - last
-    record(state, "cleanse", cut + more + last, "cleanse")
-    return cut + more + last
+    local rest = math.min(n - cut - more - last, state.betrayer)
+    state.betrayer = state.betrayer - rest
+    local cleared = cut + more + last + rest
+    record(state, "cleanse", cleared, "cleanse")
+    return cleared
 end
 
 function sync_item(code, change, out, field)
@@ -556,11 +657,14 @@ function describe(state, cfg, out)
     out.tokens      = state.tokens
     out.token_cap   = cfg.token_cap
     out.gold        = state.gold
+    out.shop_price  = shop_price(state)
+    out.shop_rerolls = state.shop_rerolls or 0
     out.bounce_reel = state.bounce_reel or -1
     out.poison      = state.poison
     out.rain        = state.rain
     out.haunted     = state.haunted
     out.imposter    = state.imposter
+    out.betrayer    = state.betrayer
     out.last_miss   = state.last_miss
     out.done        = state.done
     out.kinds       = {}

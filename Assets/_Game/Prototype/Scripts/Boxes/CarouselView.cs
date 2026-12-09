@@ -108,6 +108,7 @@ public class CarouselView
         int model = models.IdOf(box, boxes.Level, kind), under = -1;
         var underPose = pose;
         arrivals.Apply(box, root.TransformPoint(position + new Vector3(0f, 0.3f, -1.5f)), ref pose, ref model, ref under);
+        models.Target = boxes.Target;
         models.Hide(slot, model, under);
         if (under >= 0) Show(models.View(slot, under), reel, position, yaw, scale, bright, alpha, underPose);
         Show(models.View(slot, model), reel, position, yaw, scale, bright, alpha, pose);

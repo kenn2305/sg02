@@ -32,11 +32,13 @@ public class RunState
     public int Tokens { get; private set; }
     public int TokenCap { get; private set; } = 8;
     public int Gold { get; private set; }
+    public int ShopPrice { get; private set; } = 2;
     public long BounceReel { get; private set; } = -1;
     public int Poison { get; private set; }
     public int Rain { get; private set; }
     public int Haunted { get; private set; }
     public int Imposter { get; private set; }
+    public int Betrayer { get; private set; }
     public long LastMiss { get; private set; } = -1;
     public bool DebugAllowed { get; private set; }
     public GodSwitches God { get; } = new GodSwitches();
@@ -53,11 +55,13 @@ public class RunState
         if (o["tokens"] != null) Tokens = (int)o["tokens"];
         if (o["token_cap"] != null) TokenCap = (int)o["token_cap"];
         if (o["gold"] != null) Gold = (int)o["gold"];
+        if (o["shop_price"] != null) ShopPrice = (int)o["shop_price"];
         if (o["bounce_reel"] != null) BounceReel = (long)o["bounce_reel"];
         if (o["poison"] != null) Poison = (int)o["poison"];
         if (o["rain"] != null) Rain = (int)o["rain"];
         if (o["haunted"] != null) Haunted = (int)o["haunted"];
         if (o["imposter"] != null) Imposter = (int)o["imposter"];
+        if (o["betrayer"] != null) Betrayer = (int)o["betrayer"];
         if (o["done"] is JObject done) Done = done;
         if (o["kinds"] != null) Kinds = o["kinds"] as JObject;
         if (o["debug"] != null) DebugAllowed = (bool)o["debug"];

@@ -89,6 +89,8 @@ public class ReelServerClient : MonoBehaviour, IReelRequests, ILevelRequests, IR
     public bool SetLevel(long level) =>
         level >= 1 && Request(setLevelScript, new JObject { ["level"] = level }, _ => OnStarted?.Invoke());
 
+    public bool ShopReroll() => Request(actionScript, new JObject { ["reel"] = 0, ["action"] = "shop_reroll" }, _ => { });
+
     public bool Reroll(long reel) => SendAction(reel, "reroll");
     public bool SkipWithTokens(long reel) => SendAction(reel, "skip");
     public bool RollSpecial(long reel) => SendAction(reel, "special_roll");

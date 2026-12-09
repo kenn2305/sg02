@@ -9,6 +9,7 @@ public class ReelCarousel : MonoBehaviour
     [SerializeField] private ReelServerClient client;
     [Tooltip("Reel model: drag ToyReel.fbx here")]
     [SerializeField] private GameObject reelPrefab;
+    [SerializeField] private Texture jackpotIcons;
 
     [Header("Box models")]
     [Tooltip("Looks of a normal box: one is picked at random for each box, they all play the same")]
@@ -59,8 +60,9 @@ public class ReelCarousel : MonoBehaviour
     [SerializeField] private float maxJumpSlide = 3f;
 
     [Header("Sign Buttons")]
-    [Tooltip("PREV, STOP, REROLL and NEXT signs in the scene")]
+    [Tooltip("PREV, STOP/REROLL (one two-faced sign) and NEXT signs in the scene")]
     [SerializeField] private SignButton[] signs;
+    private PlayContext playContext;
 
     [Header("Target Board")]
     [Tooltip("Board that shows the target, level and box number")]
@@ -139,7 +141,7 @@ public class ReelCarousel : MonoBehaviour
         ToyFont.Sheet = letters;
         if (hud != null) hud.Init(cam);
 
-        var models = new BoxModels(reelPrefab, transform, cam, baseRotation);
+        var models = new BoxModels(reelPrefab, transform, cam, baseRotation) { TargetTexture = jackpotIcons };
         models.Register(BoxModelSet.Normal, normalBoxes);
         models.Register(BoxModelSet.MiniBoss, debuffBoxes);
         models.Register(BoxModelSet.Boss, bossBoxes);
@@ -166,6 +168,7 @@ public class ReelCarousel : MonoBehaviour
         transition = new LevelTransition(this, board, burst, client, ClosePad, loading.Begin);
         gate = new PlayGate(() => Blocked, queue, client);
         var context = new PlayContext(gate, client, boxes, cursor, pending);
+        playContext = context;
         actions = new PlayerActions(context, signs, board, pad);
         skip = new SkipControl(context, hud);
         god = new GodModePanel(client, boxes, cursor, actions, gate, skip, SkipLevel, loading.Begin);
@@ -217,7 +220,7 @@ public class ReelCarousel : MonoBehaviour
     private void Leave(bool dead)
     {
         if (dead) diedAt = Time.unscaledTime;
-        transition.Start(client.ContinueToNextLevel, levelDelay);
+        transition.Start(client.ContinueToNextLevel, levelDelay, !dead);
     }
 
     private void SkipLevel()
@@ -242,6 +245,11 @@ public class ReelCarousel : MonoBehaviour
             pad.Click(screen);
             return;
         }
+        if (transition.ShopOpen)
+        {
+            transition.ClickShop(screen);
+            return;
+        }
         if (Blocked) return;
         if (hud != null && !OverPanel(screen) && Physics.Raycast(cam.ScreenPointToRay(screen), out var hit) && hud.IsSkip(hit.collider))
         {
@@ -262,6 +270,7 @@ public class ReelCarousel : MonoBehaviour
         foreach (var sign in signs)
         {
             if (sign == null) continue;
+            sign.SetFlipped(boxes.Count > 0 && playContext.ViewedReel.Mode == ReelMode.Wrong);   // the STOP sign turns into REROLL on a missed box
             sign.SetUsable(actions.CanUse(sign.Kind));
             sign.SetHovered(sign == under);
         }

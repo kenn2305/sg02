@@ -166,7 +166,7 @@ public class GodModePanel
         Row(("+100 vàng", "gold", state.Gold + 100), ("Vàng = -50", "gold", -50));
         DrawSliders();
         GUILayout.Label("Gọi hộp ra ở hộp đang chơi:");
-        Row(("Special", "spawn", "special"), ("Super", "spawn", "super"), ("Imposter", "spawn", "imposter"));
+        Row(("Gift", "spawn", "special"), ("Super Gift", "spawn", "super"), ("Imposter", "spawn", "imposter"));
         Row(("Boss", "spawn", "boss"), ("Mini boss", "spawn", "debuff"));
     }
 

@@ -24,6 +24,15 @@ public class SignButton : MonoBehaviour
     [SerializeField] private float pressDepth = 0.45f;
     [SerializeField] private float pressDuration = 0.25f;
 
+    [Header("Flip (a two-faced sign, e.g. STOP / REROLL)")]
+    [Tooltip("The sign shows a second face and acts as this action while flipped")]
+    [SerializeField] private bool canFlip;
+    [SerializeField] private Action flipAction = Action.Reroll;
+    [SerializeField] private float flipStiffness = 190f;
+    [SerializeField] private float flipDamping = 13f;
+    [Tooltip("How far the sign hops toward the camera while it turns")]
+    [SerializeField] private float flipHop = 0.7f;
+
     [Header("Disabled")]
     [Tooltip("A locked sign still reacts to the pointer, it is only a bit duller")]
     [SerializeField] private float disabledBrightness = 0.8f;
@@ -32,7 +41,7 @@ public class SignButton : MonoBehaviour
     [Tooltip("Self light so the letters read in the dark scene (needs Emission on the sign materials)")]
     [SerializeField] private float glow = 0.22f;
 
-    public Action Kind => action;
+    public Action Kind => canFlip && flipped ? flipAction : action;
 
     private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
     private static readonly int EmissionColor = Shader.PropertyToID("_EmissionColor");
@@ -41,7 +50,8 @@ public class SignButton : MonoBehaviour
     private Quaternion baseRot;
     private Renderer[] renderers;
     private MaterialPropertyBlock block;
-    private bool usable, hovered;
+    private bool usable, hovered, flipped;
+    private float flipAngle, flipSpeed;
     private float hover, lit, pressAt = -10f, denyAt = -10f;
 
     private void Awake()
@@ -55,6 +65,7 @@ public class SignButton : MonoBehaviour
 
     public void SetUsable(bool value) => usable = value;
     public void SetHovered(bool value) => hovered = value;
+    public void SetFlipped(bool value) => flipped = canFlip && value;
     public void Press() => pressAt = Time.unscaledTime;
     public void Deny()
     {
@@ -75,9 +86,15 @@ public class SignButton : MonoBehaviour
         float d = (now - denyAt) / 0.3f;
         float shake = d < 1f ? Mathf.Sin(d * Mathf.PI * 6f) * 0.1f * (1f - d) : 0f;
 
-        visual.localPosition = basePos + new Vector3(shake, 0f, -hoverLift * h + pressDepth * push);
-        visual.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(now * 9f) * hoverTilt * h) * baseRot;
-        visual.localScale = baseScale * (Mathf.Lerp(1f, hoverScale, h) * Mathf.Lerp(1f, pressScale, push));
+        // flip: a springy turn about the sign's horizontal axis that overshoots and settles, with a hop toward the camera
+        float step = Mathf.Min(dt, 1f / 30f);
+        flipSpeed += (flipStiffness * ((flipped ? 180f : 0f) - flipAngle) - flipDamping * flipSpeed) * step;
+        flipAngle += flipSpeed * step;
+        float turn = Mathf.Sin(Mathf.Clamp01(flipAngle / 180f) * Mathf.PI);
+
+        visual.localPosition = basePos + new Vector3(shake, 0f, -hoverLift * h + pressDepth * push - flipHop * turn);
+        visual.localRotation = Quaternion.Euler(flipAngle, 0f, 0f) * Quaternion.Euler(0f, 0f, Mathf.Sin(now * 9f) * hoverTilt * h) * baseRot;
+        visual.localScale = baseScale * (Mathf.Lerp(1f, hoverScale, h) * Mathf.Lerp(1f, pressScale, push) * (1f + 0.1f * turn));
 
         float b = Mathf.Lerp(disabledBrightness, idleBrightness, Mathf.Max(lit, push));
         b *= Mathf.Lerp(1f, hoverBrightness, h) + 0.5f * push;

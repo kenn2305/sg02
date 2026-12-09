@@ -34,21 +34,48 @@ public class ReelRulesTests
     }
 
     [Test]
-    public void FreeSolveNeverPicksTheRolledBoxOrADoneOne()
+    public void ShopRerollPriceFollowsTheCardSystemCurve()
+    {
+        var prices = Enumerable.Range(0, 14).Select(ReelRules.ShopRerollPrice).ToArray();
+        CollectionAssert.AreEqual(new[] { 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6, 6, 7, 7 }, prices);
+    }
+
+    [Test]
+    public void ShopRerollCostsGoldAndResetsEveryLevel()
+    {
+        var server = new LocalReelServer();
+        server.Debug(new JObject { ["gold"] = 5 });
+        Assert.IsNull(server.Action(0, "shop_reroll")["error"]);
+        Assert.AreEqual(3, server.Run.Gold);
+        Assert.AreEqual(2, server.Run.ShopPrice);
+        Assert.IsNull(server.Action(0, "shop_reroll")["error"]);
+        Assert.AreEqual(1, server.Run.Gold);
+        Assert.AreEqual("Not enough gold", (string)server.Action(0, "shop_reroll")["error"]);
+        server.SetLevel(2);
+        Assert.AreEqual(0, server.Run.ShopRerolls);
+    }
+
+    [Test]
+    public void FreeSolveTakesTheNextBoxesInOrder()
     {
         int rolls = 0;
         for (int n = 0; n < 2000; n++)
         {
             var server = new LocalReelServer();
             server.SetLevel(10);
-            server.Debug(new JObject { ["spawn"] = "super" });
+            server.Debug(new JObject { ["spawn"] = "super", ["tokens"] = 0 });
             var result = server.Action(0, "special_roll");
             if ((string)result["special"]["kind"] != "complete") continue;
             rolls++;
             var solved = (JArray)result["special"]["solved"];
-            Assert.AreEqual(3, solved.Count);
-            Assert.IsFalse(solved.Any(b => (long)b["box"] == 1), "the rolled box solved itself");
+            CollectionAssert.AreEqual(new long[] { 2, 3, 4 }, solved.Select(b => (long)b["box"]));
             Assert.AreEqual(4, ((JObject)result["done"]).Count);
+            foreach (var entry in solved)
+            {
+                long at = (long)entry["box"] - 1;
+                bool paid = ((JArray)result["events"]).Any(e => (string)e["source"] == "free" && (long?)e["at"] == at);
+                Assert.AreEqual(entry["kind"] == null, paid, "only a normal box pays a token: " + entry);
+            }
         }
         Assert.Greater(rolls, 0);
     }
@@ -162,9 +189,10 @@ public class ReelRulesTests
                 string effect = (string)server.Stop(0)["effect"]["effect"];
                 seen[effect] = seen.TryGetValue(effect, out int c) ? c + 1 : 1;
             }
-            Assert.AreEqual(6, seen.Count, kind);
+            int effects = kind == "boss" ? 6 : 5, jackpot = kind == "boss" ? 400 : 1200;
+            Assert.AreEqual(effects + 1, seen.Count, kind);
             foreach (var pair in seen)
-                Assert.AreEqual(pair.Key == "win" ? 1200 : 1360, pair.Value, 140, kind + " " + pair.Key);
+                Assert.AreEqual(pair.Key == "win" ? jackpot : (8000 - jackpot) / effects, pair.Value, 140, kind + " " + pair.Key);
         }
     }
 
@@ -193,22 +221,118 @@ public class ReelRulesTests
     {
         var kinds = JObject.Parse("{'1':'debuff','4':'boss','2':'used_super','3':'special'}");
         var done = new long[] { 0, 1, 2 };
-        CollectionAssert.AreEqual(new[] { "NORMAL 5/6", "MINI BOSS 0/1", "BOSS 1/1", "SPECIAL 1/1", "SUPER 0/1" },
+        CollectionAssert.AreEqual(new[] { "NORMAL 5/6", "MINI BOSS 0/1", "BOSS 1/1", "GIFT 1/1", "SUPER GIFT 0/1" },
             BoxCounter.Count(10, kinds, done));
     }
 
     [Test]
-    public void DeeperLevelsHoldMoreBossesButKeepNormalBoxes()
+    public void LevelsStartWithHostilesAndGrowBoxesAhead()
     {
-        double last = 0;
-        foreach (int level in new[] { 5, 10, 20, 40, 1000 })
+        int boss = 0, mini = 0, special = 0;
+        const int tries = 6000;
+        for (int n = 0; n < tries; n++)
         {
-            var o = new LocalReelServer().SetLevel(level);
-            double hostile = ((JObject)o["kinds"]).Count / (double)(long)o["reel_count"];
-            Assert.GreaterOrEqual(hostile, last - 0.05, "level " + level);
-            Assert.LessOrEqual(hostile, 0.70, "level " + level);
-            last = hostile;
+            var run = new ReelRun();
+            LevelLayout.GoTo(run, 2);
+            Assert.AreEqual(0, run.Kinds.Count);
+            LevelLayout.GoTo(run, 3);
+            Assert.AreEqual("boss", run.Kinds[4]);
+            Assert.AreEqual(2, run.Kinds.Values.Count(v => v == "debuff"));
+            run.Kinds.Clear();
+            LevelLayout.Spawn(run, false, ReelRules.SpecialChance, ReelRules.SuperChance);
+            if (run.SpecialReel >= 0) { special++; Assert.Less(run.SpecialReel, ReelRules.SpawnReach); }
+            foreach (var pair in run.Kinds)
+            {
+                Assert.Less(pair.Key, ReelRules.SpawnReach);
+                if (pair.Value == "boss") boss++; else mini++;
+            }
         }
+        Assert.AreEqual(0.30, special / (double)tries, 0.025);
+        Assert.AreEqual(0.10, boss / (double)tries, 0.02);
+        Assert.AreEqual(0.25, mini / (double)tries, 0.025);
+    }
+
+    [Test]
+    public void AHitIsOneInFourAndSometimesPaysAToken()
+    {
+        var run = new ReelRun();
+        for (int bag = 0; bag < 50; bag++)
+            Assert.AreEqual(1, Enumerable.Range(0, 4).Count(_ => run.DrawHit()));
+        int hits = 0, paid = 0;
+        for (int n = 0; n < 6000; n++)
+        {
+            var server = new LocalReelServer();
+            server.SetLevel(2);
+            server.Debug(new JObject { ["always_hit"] = true });
+            var o = server.Stop(0);
+            hits++;
+            if ((int)o["tokens"] == 1) paid++;
+        }
+        Assert.AreEqual(0.20, paid / (double)hits, 0.025);
+    }
+
+    [Test]
+    public void ABetrayerOnlySpendsATurnWhenASpecialPays()
+    {
+        var server = new LocalReelServer();
+        server.SetLevel(10);
+        server.Run.CurseBetrayer(10);
+        Assert.AreEqual(10, (int)server.Stop(0)["betrayer"]);
+
+        while (true)
+        {
+            server = new LocalReelServer();
+            server.SetLevel(10);
+            server.Run.CurseBetrayer(10);
+            server.Debug(new JObject { ["tokens"] = 5, ["spawn"] = "special" });
+            var o = server.Action(0, "special_roll");
+            if ((string)o["special"]["kind"] != "gold") continue;
+            Assert.AreEqual(9, (int)o["betrayer"]);
+            Assert.AreEqual(90, (int)o["hp"]);
+            Assert.AreEqual(3, (int)o["tokens"]);
+            Assert.AreEqual(-2, (int)o["special"]["betrayed"]["tokens"]);
+            break;
+        }
+
+        server = new LocalReelServer();
+        server.SetLevel(10);
+        server.Run.CurseBetrayer(10);
+        server.Debug(new JObject { ["spawn"] = "special" });
+        Assert.AreEqual(10, (int)server.Action(0, "special_skip")["betrayer"]);
+    }
+
+    [Test]
+    public void ASkullAlwaysGrowsOneMiniBossWhileAPlainBoxIsLeft()
+    {
+        var run = new ReelRun();
+        LevelLayout.GoTo(run, 3);
+        for (long i = 1; i < 5; i++) run.Kinds[i] = "boss";
+        Assert.AreEqual(1, LevelLayout.Infect(run, ReelRules.SkullShare, "skull"));
+        Assert.AreEqual("debuff", run.Kinds[5]);
+        Assert.AreEqual(0, LevelLayout.Infect(run, ReelRules.SkullShare, "skull"));
+    }
+
+    [Test]
+    public void AZombieBringsBackATenthOfTheSolvedBoxes()
+    {
+        int mini = 0, boss = 0, all = 0;
+        for (int n = 0; n < 3000; n++)
+        {
+            var run = new ReelRun();
+            LevelLayout.GoTo(run, 40);
+            for (long i = 0; i < 20; i++) run.MarkDone(i);
+            run.BeginTurn();
+            Assert.AreEqual(2, LevelLayout.Revive(run, "zombie"));
+            Assert.AreEqual(18, run.Done.Count);
+            foreach (var e in run.Events)
+            {
+                all++;
+                if ((string)e["kind"] == "debuff") mini++; else if ((string)e["kind"] == "boss") boss++;
+                Assert.IsFalse(run.IsDone((long)e["box"]));
+            }
+        }
+        Assert.AreEqual(0.20, mini / (double)all, 0.025);
+        Assert.AreEqual(0.15, boss / (double)all, 0.025);
     }
 
     [Test]
@@ -267,7 +391,7 @@ public class ReelRulesTests
             JObject o;
             if (special != null && pick.Next(3) == 0) o = server.Action(long.Parse(special.Name), pick.Next(3) == 0 ? "special_skip" : "special_roll");
             else if (last["last_miss"] != null) o = server.Action(next, (int)last["tokens"] == 8 ? "skip" : "reroll");
-            else if (pick.Next(10) == 0) o = server.Debug(new JObject { ["spawn"] = pick.Next(2) == 0 ? "boss" : "super" });
+            else if (pick.Next(10) == 0) { server.Run.CurseBetrayer(10); o = server.Debug(new JObject { ["spawn"] = pick.Next(2) == 0 ? "boss" : "super" }); }
             else o = server.Stop(next);
             if (o["error"] != null) { last = server.SetLevel(8); continue; }
             if (o["action"] != null || o["symbol"] != null)
@@ -284,23 +408,26 @@ public class ReelRulesTests
     }
 
     [Test]
-    public void ASkullOrZombieListsEveryBoxItCreates()
+    public void ASkullOrZombieListsEveryBoxItChanges()
     {
-        int seen = 0;
-        for (int n = 0; n < 400; n++)
+        int skulls = 0, zombies = 0;
+        for (int n = 0; n < 800; n++)
         {
             var server = new LocalReelServer();
             server.SetLevel(20);
+            for (long i = 0; i < 5; i++) server.Run.MarkDone(i);
             server.Debug(new JObject { ["spawn"] = n % 2 == 0 ? "debuff" : "boss" });
-            var o = server.Stop(0);
+            var o = server.Stop(5);
             var effect = o["effect"];
             if (effect["boxes"] == null) continue;
-            seen++;
-            var boxes = ((JArray)o["events"]).Where(e => (string)e["type"] == "box").ToList();
+            string name = (string)effect["effect"];
+            if (name == "skull") skulls++; else zombies++;
+            var boxes = ((JArray)o["events"]).Where(e => (string)e["source"] == name).ToList();
             Assert.AreEqual((int)effect["boxes"], boxes.Count);
-            foreach (var b in boxes) Assert.AreEqual("debuff", (string)o["kinds"][((long)b["box"]).ToString()]);
+            foreach (var b in boxes) Assert.AreEqual(name == "skull" ? "box" : "revive", (string)b["type"]);
         }
-        Assert.Greater(seen, 20);
+        Assert.Greater(skulls, 20);
+        Assert.Greater(zombies, 20);
     }
 
     [Test]
@@ -312,5 +439,27 @@ public class ReelRulesTests
         var saved = server.Action(1, "skip");
         Assert.IsNull(saved["error"]);
         Assert.AreEqual(50, (int)saved["hp"]);
+    }
+
+    [Test]
+    public void FreeSolveChangesWaitForTheirOwnBox()
+    {
+        var events = Newtonsoft.Json.Linq.JArray.Parse(@"[
+            {'type':'gold','amount':10,'source':'special'},
+            {'type':'hp','amount':-10,'source':'betrayer'},
+            {'type':'box','box':4,'kind':'boss','source':'spawn','at':3},
+            {'type':'tokens','amount':1,'source':'free','at':5},
+            {'type':'hp','amount':-10,'source':'betrayer','at':5},
+            {'type':'revive','box':1,'kind':''},
+            {'type':'gold','amount':50,'source':'level_clear'}]");
+        var changes = new ReplyChanges(events, null);
+
+        Assert.AreEqual(1, changes.TakeImpact().Count);
+        Assert.AreEqual(1, changes.TakeBetrayal(null).Count);
+        Assert.AreEqual(1, changes.TakeAt(5).Count);
+        Assert.AreEqual(1, changes.TakeBetrayal(5).Count);
+        Assert.AreEqual(1, changes.Arrivals(3).Count);
+        Assert.AreEqual(0, changes.Arrivals(null).Count);
+        Assert.AreEqual(1, changes.TakeRest().Count);
     }
 }

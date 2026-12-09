@@ -54,9 +54,22 @@ MonoBehaviour:
   numberWidth: 1.3
   zoomPosition: {x: 0, y: 0.1, z: -6.8}
   zoomDuration: 0.75
-  dimAlpha: 0.82
+  blackout: 1
   spinSpeed: 14
   landDuration: 2
+  shopPrefab: {fileID: 919132149155446097, guid: ab3181ee7ebdcd647a391e80eba70025, type: 3}
+  shopSymbol: {fileID: 6528801038522956872, guid: 938fcfb442959a04b82578c44d615757, type: 3}
+  shopSymbolMaterials:
+  - {fileID: 2100000, guid: 5b64bc80079fe6248b3148ba622f695a, type: 2}
+  - {fileID: 2100000, guid: c7187078a1b0faa419b0239aacbad3b2, type: 2}
+  - {fileID: 2100000, guid: 38f43a8d983b7594b959d88ce1b80ece, type: 2}
+  - {fileID: 2100000, guid: 3b275b9b90fb1b3449d0c2e916177c80, type: 2}
+  - {fileID: 2100000, guid: e10293cf7dddefc47921eb5588c2d96b, type: 2}
+  - {fileID: 2100000, guid: d732503ec78fd02499269098be568949, type: 2}
+  - {fileID: 2100000, guid: ab9bd4687d922924b8703d696d27bee8, type: 2}
+  - {fileID: 2100000, guid: 0a253d383af358843907951e35846b92, type: 2}
+  - {fileID: 2100000, guid: 033afe988d732a142be963868b23961e, type: 2}
+  - {fileID: 2100000, guid: 4349d6c237badc64c8916768c6ad2ca6, type: 2}
 --- !u!1001 &4387026338813767036
 PrefabInstance:
   m_ObjectHideFlags: 0

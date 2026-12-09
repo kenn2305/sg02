@@ -159,6 +159,121 @@ public class SolveStep : Step
     }
 }
 
+public class BetrayStep : Step
+{
+    private readonly long box;
+    private readonly List<JToken> changes;
+    private readonly JObject info;
+    private readonly RunState state;
+
+    public BetrayStep(Stage stage, long box, JObject info, List<JToken> changes, RunState state) : base(stage)
+    {
+        this.box = box;
+        this.info = info;
+        this.changes = changes;
+        this.state = state;
+    }
+
+    public override IEnumerator Play()
+    {
+        var look = Looks.Betrayed;
+        stage.Boxes.Get(box).React(look);
+        stage.Impact(look);
+        stage.BurstAt(box, look);
+        var timed = Timed(look.Duration, ChangeText.Split(changes, look.Beats), look.TitleAt, () => stage.Name(look, info, state));
+        while (timed.MoveNext()) yield return null;
+    }
+}
+
+public class FreeStep : Step
+{
+    private const float FocusTime = 0.55f, ClearTime = 0.8f;
+
+    private readonly JObject entry;
+    private readonly List<JToken> changes;
+    private readonly RunState state;
+
+    public FreeStep(Stage stage, JObject entry, List<JToken> changes, RunState state) : base(stage)
+    {
+        this.entry = entry;
+        this.changes = changes;
+        this.state = state;
+    }
+
+    public override IEnumerator Play()
+    {
+        long box = (long)entry["box"] - 1;
+        stage.Cursor.MoveTo(box);
+        var focus = Wait(FocusTime);
+        while (focus.MoveNext()) yield return null;
+        var part = Open(box, entry["special"] as JObject);
+        while (part.MoveNext()) yield return null;
+    }
+
+    private IEnumerator Open(long box, JObject special)
+    {
+        var reel = stage.Boxes.Get(box);
+        string kind = (string)entry["kind"];
+        if ((string)special?["kind"] == "dodged")
+        {
+            float reveal = stage.Arrivals.Reveal(box);
+            stage.Boxes.MarkSolved(box);
+            return Timed(reveal, ChangeText.Split(changes, EffectLook.Instant), stage.Arrivals.RevealImpact,
+                () => stage.Toasts.Say("FREE IMPOSTER  NOTHING LOST", TextStyle.Title, Color.white));
+        }
+        if (special == null && kind != null)
+        {
+            reel.Celebrate(stage.Boxes.Target);
+            stage.Boxes.MarkSolved(box);
+            stage.BurstAt(box, Looks.Plain);
+            stage.Toasts.Say(BoxKind.Of(kind).Title + " CLEARED", TextStyle.Title, BoxKind.Of(kind).TitleColor);
+            return Timed(ClearTime, ChangeText.Split(changes, EffectLook.Instant));
+        }
+        return Roll(box, reel, special);
+    }
+
+    private IEnumerator Roll(long box, ReelState reel, JObject special)
+    {
+        string reward = (string)special?["kind"];
+        if (reward == "tokens" && special["turns"] != null) reward = "rain";
+        var look = Looks.Of(reward);
+        reel.Land(special != null ? (int)special["face"] : stage.Boxes.Target, true, look);
+        while (reel.Mode == ReelMode.Landing) yield return null;
+        stage.Boxes.MarkSolved(box);
+        stage.Impact(look);
+        stage.BurstAt(box, look);
+        var timed = Timed(special != null ? look.Duration : ClearTime, ChangeText.Split(changes, look.Beats), look.TitleAt,
+            () => stage.Name(look, special, state));
+        while (timed.MoveNext()) yield return null;
+    }
+}
+
+public class ReviveStep : Step
+{
+    private const float SlideTime = 0.45f;
+
+    private readonly IReadOnlyList<JToken> risen;
+
+    public ReviveStep(Stage stage, IReadOnlyList<JToken> risen) : base(stage) => this.risen = risen;
+
+    public override IEnumerator Play()
+    {
+        foreach (var entry in risen)
+        {
+            long box = (long)entry["box"];
+            stage.Cursor.MoveTo(box);
+            var slide = Wait(SlideTime);
+            while (slide.MoveNext()) yield return null;
+            float rise = stage.Arrivals.Revive(box, (string)entry["kind"]);
+            stage.BurstAt(box, Looks.Of("zombie"));
+            stage.Toasts.Say("BOX " + (box + 1) + " RISES", TextStyle.Title, Looks.Of("zombie").TitleColor);
+            var wait = Wait(rise);
+            while (wait.MoveNext()) yield return null;
+        }
+        stage.Cursor.MoveTo(stage.Boxes.Frontier);
+    }
+}
+
 public class ArriveStep : Step
 {
     private const float SlideTime = 0.45f;

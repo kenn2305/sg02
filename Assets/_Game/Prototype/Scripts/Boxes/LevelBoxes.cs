@@ -59,6 +59,15 @@ public class LevelBoxes
         while (solved.Contains(Frontier)) Frontier++;
     }
 
+    public void Revive(long box)
+    {
+        solved.Remove(box);
+        reels.Remove(box);
+        Frontier = Math.Min(Frontier, box);
+        LastSolved = -1;
+        foreach (long other in solved) LastSolved = Math.Max(LastSolved, other);
+    }
+
     public ReelState Get(long box)
     {
         if (reels.TryGetValue(box, out var reel)) return reel;

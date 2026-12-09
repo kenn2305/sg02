@@ -64,8 +64,8 @@ public class LocalReelServer
         bool clear = !dead && FinishLevel();
         if (!dead && !clear)
         {
+            if (correct) Grow(lurking);
             LevelLayout.RollBounce(Run, alwaysBounce);
-            SpecialBoxes.MaybeDrop(Run, reel, lurking, SpecialRate, SuperShare);
         }
 
         var o = Info();
@@ -87,6 +87,7 @@ public class LocalReelServer
         {
             case "special_roll": return RollSpecial(reel);
             case "special_skip": return SkipSpecial(reel);
+            case "shop_reroll": return ShopReroll();
         }
         if (reel != Run.NextReel() || reel >= Run.ReelCount) return Error("Invalid reel");
         switch (action)
@@ -146,12 +147,16 @@ public class LocalReelServer
     {
         if (Run.SpecialReel < 0 || Run.SpecialReel != reel) return Error("No Special box here");
         if (Run.Hp <= 0) return Error("Out of health: use the token bar");
-        bool super = Run.SpecialSuper;
-        var info = SpecialBoxes.Roll(Run);
-        info["cleansed"] = super ? Run.Cleanse(ReelRules.CleanseSuper) : 0;
+        var info = SpecialBoxes.Open(Run, false);
         Run.MarkDone(reel);
-        info["super"] = super;
         SpecialBoxes.Use(Run);
+        if (Run.Hp > 0)
+        {
+            int from = Run.Events.Count;
+            Grow(Run.Imposter > 0);
+            SpecialBoxes.Tag(Run, from, reel);
+            if (info["free"] != null) info["solved"] = SpecialBoxes.FreeSolve(Run, (int)info["free"], () => Grow(Run.Imposter > 0));
+        }
         ApplyGod();
         bool dead = DieIfEmpty();
         bool clear = !dead && FinishLevel();
@@ -169,7 +174,14 @@ public class LocalReelServer
         Run.MarkDone(reel);
         SpecialBoxes.Use(Run);
         ApplyGod();
-        return Acted("special_skip", FinishLevel(), false, info);
+        return Acted("special_skip", FinishOrGrow(), false, info);
+    }
+
+    private JObject ShopReroll()
+    {
+        if (Run.Gold - Run.ShopPrice < ReelRules.GoldFloor) return Error("Not enough gold");
+        Run.BuyShopReroll();
+        return Acted("shop_reroll", false, false, null);
     }
 
     private JObject Reroll(long reel)
@@ -193,7 +205,7 @@ public class LocalReelServer
         Run.Heal(ReelRules.SkipHeal, "skip");
         Run.Solve(reel);
         ApplyGod();
-        return Acted("skip", FinishLevel(), false, null);
+        return Acted("skip", FinishOrGrow(), false, null);
     }
 
     private JObject Acted(string action, bool clear, bool dead, JObject special)
@@ -209,7 +221,7 @@ public class LocalReelServer
     private void Solve(long reel, bool paysToken)
     {
         Run.Solve(reel);
-        if (paysToken) Run.AddTokens(1, "hit");
+        if (paysToken && Random.value < ReelRules.TokenOnHit) Run.AddTokens(1, "hit");
     }
 
     private void Miss(long reel)
@@ -220,6 +232,15 @@ public class LocalReelServer
     }
 
     private void Begin() => Run.BeginTurn();
+
+    private void Grow(bool lurking) => LevelLayout.Spawn(Run, lurking, SpecialRate, SuperShare);
+
+    private bool FinishOrGrow()
+    {
+        if (FinishLevel()) return true;
+        Grow(Run.Imposter > 0);
+        return false;
+    }
 
     private void ApplyGod()
     {
@@ -251,7 +272,7 @@ public class LocalReelServer
         {
             ["level"] = Run.Level, ["reel_count"] = Run.ReelCount, ["target"] = Run.Target,
             ["hp"] = Run.Hp, ["hp_max"] = ReelRules.HpMax, ["tokens"] = Run.Tokens, ["token_cap"] = ReelRules.TokenCap,
-            ["gold"] = Run.Gold, ["bounce_reel"] = Run.BounceReel, ["poison"] = Run.Poison, ["rain"] = Run.Rain, ["haunted"] = Run.Haunted, ["imposter"] = Run.Imposter,
+            ["gold"] = Run.Gold, ["shop_price"] = Run.ShopPrice, ["shop_rerolls"] = Run.ShopRerolls, ["bounce_reel"] = Run.BounceReel, ["poison"] = Run.Poison, ["rain"] = Run.Rain, ["haunted"] = Run.Haunted, ["imposter"] = Run.Imposter, ["betrayer"] = Run.Betrayer,
             ["debug"] = true,
             ["god"] = new JObject { ["hit"] = alwaysHit, ["bounce"] = alwaysBounce, ["health"] = endlessHealth, ["tokens"] = endlessTokens, ["special_rate"] = SpecialRate, ["super_chance"] = SuperShare },
         };

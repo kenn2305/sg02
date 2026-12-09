@@ -12,6 +12,7 @@ public class DisplayStats
     public int Rain { get; private set; }
     public int Haunted { get; private set; }
     public int Imposter { get; private set; }
+    public int Betrayer { get; private set; }
     public long BounceReel { get; private set; } = -1;
 
     public void Snap(RunState state)
@@ -31,6 +32,7 @@ public class DisplayStats
         Rain = state.Rain;
         Haunted = state.Haunted;
         Imposter = state.Imposter;
+        Betrayer = state.Betrayer;
     }
 
     public void Apply(JToken change)

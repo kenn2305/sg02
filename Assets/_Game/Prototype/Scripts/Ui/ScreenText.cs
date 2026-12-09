@@ -63,6 +63,7 @@ public class ScreenText
         y = Curse("POISON", stats.Poison, new Color(0.6f, 0.95f, 0.3f), y);
         y = Curse("HAUNTED", stats.Haunted, new Color(0.8f, 0.5f, 1f), y);
         y = Curse("IMPOSTER", stats.Imposter, Red, y);
+        y = Curse("BETRAYER", stats.Betrayer, new Color(0.95f, 0.45f, 0.2f), y);
         Curse("RAIN", stats.Rain, Gold, y);
     }
 

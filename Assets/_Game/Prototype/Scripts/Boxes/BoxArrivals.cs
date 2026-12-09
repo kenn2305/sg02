@@ -73,6 +73,22 @@ public class PopArrival : BoxArrival
     public override void Pose(ref ReelPose pose, float t, int from, ref int model, ref int under) => ReelAnim.Pop(ref pose, t);
 }
 
+public class RiseArrival : BoxArrival
+{
+    public override float Duration => 1.1f;
+    public override float ImpactAt => 0f;
+    public override Vector2 Shake => new Vector2(0.9f, 0.1f);
+
+    public override void Pose(ref ReelPose pose, float t, int from, ref int model, ref int under)
+    {
+        float k = Mathf.SmoothStep(0f, 1f, t / 0.8f);
+        pose.Move = new Vector3((ReelAnim.Noise(Mathf.Floor(t * 20f)) - 0.5f) * 0.3f * (1f - k), -2.6f * (1f - k), 0f);
+        pose.Roll = 22f * (1f - k);
+        pose.Tint = new Color(0.55f, 0.95f, 0.35f);
+        pose.TintAmount = 0.9f * ReelAnim.Ending(t, Duration);
+    }
+}
+
 public class BoxArrivals
 {
     private sealed class Active
@@ -103,6 +119,7 @@ public class BoxArrivals
     private static readonly BoxArrival Unmask = new BlastArrival(true);
     private static readonly BoxArrival Vanish = new VanishArrival();
     private static readonly BoxArrival Pop = new PopArrival();
+    private static readonly BoxArrival Rise = new RiseArrival();
 
     private readonly Dictionary<long, Active> active = new();
     private readonly LevelBoxes boxes;
@@ -132,6 +149,15 @@ public class BoxArrivals
         boxes.Get(box).UseFaces(now.Faces);
         var arrival = Choose(was, now);
         return arrival == null ? 0f : Begin(box, arrival, from);
+    }
+
+    public float Revive(long box, string kind)
+    {
+        int from = models.IdOf(box, boxes.Level, boxes.KindOf(box));
+        boxes.SetKind(box, string.IsNullOrEmpty(kind) ? null : kind);
+        boxes.Revive(box);
+        boxes.Get(box).UseFaces(boxes.KindOf(box).Faces);
+        return Begin(box, Rise, from);
     }
 
     public float Reveal(long box)

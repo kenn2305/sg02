@@ -19,6 +19,7 @@ public interface ILevelRequests : IRunInfo
 {
     bool Ready { get; }
     bool ContinueToNextLevel();
+    bool ShopReroll();
 }
 
 public interface IReelDebug : IRunInfo

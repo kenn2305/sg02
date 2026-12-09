@@ -31,12 +31,15 @@ local actions = {}
 function actions.special_roll()
     local refused = special_refusal()
     if refused then return refused end
-    local super = state.special.super
-    local info = reel_config.special_roll(state, cfg)
-    info.cleansed = super and reel_config.cleanse(state, cfg.cleanse_super) or 0
+    local info = reel_config.open_special(state, cfg, false)
     reel_config.mark_done(state, reel)
-    info.super = super
     reel_config.use_special(state)
+    if state.hp > 0 then
+        local from = #state.events + 1
+        reel_config.spawn(state, cfg, state.imposter > 0)
+        reel_config.tag(state, from, reel)
+        if info.free then info.solved = reel_config.free_solve(state, cfg, info.free) end
+    end
     reel_config.apply_god(state, cfg)
     result.special = info
     result.dead = reel_config.die_if_empty(state, cfg)
@@ -54,6 +57,7 @@ function actions.special_skip()
     reel_config.apply_god(state, cfg)
     result.special = info
     result.level_clear = reel_config.finish_level(state, cfg)
+    if not result.level_clear then reel_config.spawn(state, cfg, state.imposter > 0) end
 end
 
 function actions.reroll()
@@ -64,6 +68,13 @@ function actions.reroll()
     if state.poison > 0 then reel_config.lose_gold_share(state, cfg.poison_share, "poison") end
     state.last_miss = nil
     result.haunted_turned = reel_config.haunt(state, cfg, reel)
+end
+
+function actions.shop_reroll()
+    local price = reel_config.shop_price(state)
+    if state.gold - price < cfg.gold_floor then return "Not enough gold" end
+    reel_config.change_gold(state, -price, "shop_reroll")
+    state.shop_rerolls = (state.shop_rerolls or 0) + 1
 end
 
 function actions.skip()
@@ -78,6 +89,7 @@ function actions.skip()
     state.bounce_reel = nil
     reel_config.apply_god(state, cfg)
     result.level_clear = reel_config.finish_level(state, cfg)
+    if not result.level_clear then reel_config.spawn(state, cfg, state.imposter > 0) end
 end
 
 local run = actions[action]

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 
 public interface ISpecialReward
@@ -59,24 +58,6 @@ public class CompleteReward : ISpecialReward
     public void Give(ReelRun run, JObject info, bool super)
     {
         double share = super ? ReelRules.CompleteShareSuper : ReelRules.CompleteShare;
-        info["solved"] = Solve(run, (int)Math.Ceiling(run.ReelCount * share));
-    }
-
-    private static JArray Solve(ReelRun run, int want)
-    {
-        var pool = new List<long>();
-        for (long i = 0; i < run.ReelCount; i++) if (!run.IsDone(i) && i != run.SpecialReel) pool.Add(i);
-        var picked = new List<long>();
-        for (int n = 0; n < want && pool.Count > 0; n++) picked.Add(LevelLayout.Take(pool));
-        picked.Sort();
-        var solved = new JArray();
-        foreach (long i in picked)
-        {
-            run.MarkDone(i);
-            var box = new JObject { ["box"] = i + 1 };
-            if (run.Kinds.TryGetValue(i, out string kind)) box["kind"] = kind;
-            solved.Add(box);
-        }
-        return solved;
+        info["free"] = (int)Math.Ceiling(run.ReelCount * share);
     }
 }

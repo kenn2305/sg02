@@ -15,37 +15,74 @@ public static class SpecialBoxes
         new CompleteReward(),
     };
 
-    public static void MaybeDrop(ReelRun run, long stopped, bool lurking, double rate, double superShare)
+    public static void Drop(ReelRun run, bool lurking, double superShare)
     {
-        if (run.SpecialReel >= 0 || Random.value >= rate) return;
+        if (run.SpecialReel >= 0) return;
         bool fake = lurking && Random.value < ReelRules.ImposterChance;
-        if (Place(run, !fake && Random.value < superShare, stopped, fake))
+        if (Place(run, !fake && Random.value < superShare, fake))
             run.RecordBox("special", run.SpecialReel, run.SpecialSuper ? "super" : "special", "drop");
     }
 
-    public static bool Place(ReelRun run, bool super, long avoid, bool fake)
+    public static bool Place(ReelRun run, bool super, bool fake)
     {
-        long first = run.NextReel();
-        var pool = new List<long>();
-        bool onDebuff = Random.value < ReelRules.SpecialOnDebuff;
-        for (long i = Math.Max(0, first - ReelRules.SpecialReach); i <= Math.Min(run.ReelCount - 1, first + ReelRules.SpecialReach); i++)
-        {
-            bool free = !run.Kinds.TryGetValue(i, out string kind) || kind.StartsWith("used_");
-            if (i != run.BounceReel && i != avoid && (free || (kind == "debuff" && onDebuff))) pool.Add(i);
-        }
+        var pool = LevelLayout.Ahead(run);
         if (pool.Count == 0) return false;
-        run.PlaceSpecial(pool[Random.Range(0, pool.Count)], super, fake);
+        run.PlaceSpecial(LevelLayout.Take(pool), super, fake);
         return true;
     }
 
-    public static JObject Roll(ReelRun run)
+    public static JObject Open(ReelRun run, bool free)
     {
-        int face = Pick(run.SpecialSuper ? ReelRules.RewardWeightsSuper : ReelRules.RewardWeights);
-        if (run.SpecialImposter) return Bite(run, face);
-        var reward = Rewards[face];
-        var info = new JObject { ["face"] = face, ["kind"] = reward.Id };
-        reward.Give(run, info, run.SpecialSuper);
+        bool super = run.SpecialSuper;
+        var weights = super ? ReelRules.RewardWeightsSuper : ReelRules.RewardWeights;
+        int face = Pick(free ? weights.Take(weights.Length - 1).ToArray() : weights);
+        JObject info;
+        if (run.SpecialImposter) info = free ? new JObject { ["face"] = face, ["kind"] = "dodged" } : Bite(run, face);
+        else
+        {
+            var reward = Rewards[face];
+            info = new JObject { ["face"] = face, ["kind"] = reward.Id };
+            reward.Give(run, info, super);
+            var betrayed = run.Betray();
+            if (betrayed != null) info["betrayed"] = betrayed;
+        }
+        info["cleansed"] = super ? run.Cleanse(ReelRules.CleanseSuper) : 0;
+        info["super"] = super;
         return info;
+    }
+
+    public static JArray FreeSolve(ReelRun run, int want, Action spawn)
+    {
+        var solved = new JArray();
+        for (int n = 0; n < want && run.Done.Count < run.ReelCount && run.Hp > 0; n++)
+        {
+            long box = run.NextReel();
+            int from = run.Events.Count;
+            var entry = new JObject { ["box"] = box + 1 };
+            if (run.SpecialReel == box)
+            {
+                entry["kind"] = run.SpecialSuper ? "super" : "special";
+                entry["special"] = Open(run, true);
+                run.MarkDone(box);
+                Use(run);
+            }
+            else
+            {
+                bool hostile = run.Kinds.TryGetValue(box, out string kind) && (kind == "boss" || kind == "debuff");
+                if (hostile) entry["kind"] = kind;
+                run.MarkDone(box);
+                if (!hostile) run.AddTokens(ReelRules.FreeTokens, "free");
+            }
+            spawn();
+            Tag(run, from, box);
+            solved.Add(entry);
+        }
+        return solved;
+    }
+
+    public static void Tag(ReelRun run, int from, long box)
+    {
+        for (int i = from; i < run.Events.Count; i++) run.Events[i]["at"] = box;
     }
 
     public static JObject Skip(ReelRun run)

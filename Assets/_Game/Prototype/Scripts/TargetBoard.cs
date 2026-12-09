@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -24,6 +25,16 @@ public class TargetBoard : MonoBehaviour
     [SerializeField, Range(0f, 1f)] private float blackout = 1f;
     [SerializeField] private float spinSpeed = 14f;
     [SerializeField] private float landDuration = 2f;
+
+    [Header("Shop")]
+    [Tooltip("Shop_Board.fbx: the sign that drops down between levels")]
+    [SerializeField] private GameObject shopPrefab;
+    [Tooltip("Sym_SHOP mesh shown on one drum face while the shop is open")]
+    [SerializeField] private Mesh shopSymbol;
+    [SerializeField] private Material[] shopSymbolMaterials;
+
+    private ShopBoard shop;
+    private int shopFace = -1;
 
     private Camera cam;
     private Quaternion drumRot;
@@ -98,7 +109,45 @@ public class TargetBoard : MonoBehaviour
 
     public void SetTarget(int symbol)
     {
-        if (!spinning) offset = symbol;
+        if (!spinning && shopFace < 0) offset = symbol;
+    }
+
+    public bool HasShop => shopPrefab != null && shopSymbol != null && shopSymbolMaterials.Length > 0;
+
+    public bool ShopWaiting => shop != null && shop.Waiting;
+
+    public void ShopClick(Vector2 screen) => shop?.Click(screen);
+
+    public IEnumerator EnterShop()
+    {
+        shop ??= MakeShop();
+        StartSpin();
+        yield return new WaitForSeconds(0.5f);
+        shopFace = (int)(((long)System.Math.Round(offset) + 4) % 8 + 8) % 8;
+        drum.Reface(shopFace, shopSymbol, shopSymbolMaterials);
+        yield return SpinTo(shopFace);
+        yield return shop.Drop();
+    }
+
+    public Action ShopReroll;
+
+    private ShopBoard MakeShop() => new ShopBoard(shopPrefab, cam, digits) { RerollRequested = () => ShopReroll?.Invoke() };
+
+    public void ShopInfo(RunState state) => shop?.SetInfo(state);
+
+    public void ShopPoke(bool bought) => shop?.Poke(bought);
+
+    public IEnumerator LeaveShop(Action tick)
+    {
+        yield return shop.Wait(tick);
+        yield return shop.Rise();
+    }
+
+    public void ReleaseShopFace()
+    {
+        if (shopFace < 0) return;
+        drum.Reface(shopFace, null, null);
+        shopFace = -1;
     }
 
     public void StartSpin()

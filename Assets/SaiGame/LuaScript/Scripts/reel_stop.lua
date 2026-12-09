@@ -45,7 +45,7 @@ if correct then
     reel_config.mark_done(state, reel)
     state.last_miss = nil
     state.bounce_reel = nil
-    if not effect then reel_config.add_tokens(state, cfg, 1, "hit") end
+    if not effect and reel_config.chance(state) < cfg.token_on_hit then reel_config.add_tokens(state, cfg, 1, "hit") end
 else
     reel_config.change_hp(state, -cfg.miss_damage, "miss")
     state.last_miss = reel
@@ -68,8 +68,8 @@ reel_config.apply_god(state, cfg)
 local dead = reel_config.die_if_empty(state, cfg)
 local clear = not dead and reel_config.finish_level(state, cfg)
 if not dead and not clear then
+    if correct then reel_config.spawn(state, cfg, lurking) end
     reel_config.roll_bounce(state, cfg)
-    reel_config.maybe_special(state, cfg, reel, lurking)
 end
 
 if not reel_config.save(sid, state, cfg, tokens_before, gold_before, output) then return end

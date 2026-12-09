@@ -40,6 +40,12 @@ public class StopPresenter : ReplyPresenter
         if (box < 0) return;
         var effect = reply["effect"] as JObject;
         Queue.Add(new LandStep(Stage, box, (int)reply["symbol"], (bool)reply["correct"], Looks.Of((string)effect?["effect"]), effect, changes));
+        // a solved box hands the view on to the next open one, unless the player was looking elsewhere or the level is over
+        if ((bool)reply["correct"] && (bool?)reply["level_clear"] != true && (bool?)reply["dead"] != true)
+            Queue.Add(new ActStep(() =>
+            {
+                if (Stage.Cursor.View == box) Stage.Cursor.MoveTo(Stage.Boxes.Frontier);
+            }));
     }
 }
 
@@ -83,12 +89,45 @@ public class SpecialRollPresenter : ReplyPresenter
         {
             if (box >= 0) Queue.Add(new RevealStep(Stage, box, changes, () => Shout("IMPOSTER!", Warning)));
             else Say("IMPOSTER!", Warning);
+            Advance(reply, box, false);
             return;
         }
         if (reward == "tokens" && info["turns"] != null) reward = "rain";
-        if (box >= 0) Queue.Add(new LandStep(Stage, box, (int)info["face"], true, Looks.Of(reward), info, changes));
-        if (info["solved"] is JArray solved)
-            Queue.Add(new SolveStep(Stage, solved.Select(b => (long)b["box"] - 1).ToList(), changes));
+        if (box >= 0)
+        {
+            Queue.Add(new LandStep(Stage, box, (int)info["face"], true, Looks.Of(reward), info, changes));
+            Betray(box, info, null, changes);
+            Arrive(changes.Arrivals(box));
+        }
+        var solved = info["solved"] as JArray ?? new JArray();
+        foreach (JObject entry in solved)
+        {
+            long at = (long)entry["box"] - 1;
+            Queue.Add(new FreeStep(Stage, entry, changes.TakeAt(at), changes.State));
+            if (entry["special"] is JObject special) Betray(at, special, at, changes);
+            Arrive(changes.Arrivals(at));
+        }
+        Advance(reply, box, solved.Count > 0);
+    }
+
+    // hands the view on to the next open box, unless the level is over or the player was looking at another box
+    private void Advance(JObject reply, long box, bool freed)
+    {
+        if ((bool?)reply["level_clear"] == true || (bool?)reply["dead"] == true) return;
+        Queue.Add(new ActStep(() =>
+        {
+            if (freed || Stage.Cursor.View == box) Stage.Cursor.MoveTo(Stage.Boxes.Frontier);
+        }));
+    }
+
+    private void Betray(long box, JObject info, long? at, ReplyChanges changes)
+    {
+        if (info["betrayed"] is JObject) Queue.Add(new BetrayStep(Stage, box, info, changes.TakeBetrayal(at), changes.State));
+    }
+
+    private void Arrive(List<JToken> arrivals)
+    {
+        if (arrivals.Count > 0) Queue.Add(new ArriveStep(Stage, arrivals, false));
     }
 }
 
@@ -120,16 +159,13 @@ public class AftermathPresenter : ReplyPresenter
     public override void Present(JObject reply, long box, ReplyChanges changes)
     {
         var events = reply["events"] as JArray ?? new JArray();
-        var boxes = new List<JToken>();
-        var specials = new List<JToken>();
-        foreach (var entry in events)
-        {
-            string type = (string)entry["type"];
-            if (type == "box") boxes.Add(entry);
-            else if (type == "special") specials.Add(entry);
-        }
+        var risen = events.Where(e => (string)e["type"] == "revive").ToList();
+        var arrivals = changes.Arrivals(null);
+        var boxes = arrivals.FindAll(a => (string)a["type"] == "box" && (string)a["source"] != "spawn");
+        var specials = arrivals.FindAll(a => !boxes.Contains(a));
 
         Queue.Add(new ChangeStep(Stage, changes.TakeRest()));
+        if (risen.Count > 0) Queue.Add(new ReviveStep(Stage, risen));
         if (boxes.Count > 0) Queue.Add(new ArriveStep(Stage, boxes, true));
         if (specials.Count > 0) Queue.Add(new ArriveStep(Stage, specials, false));
 
