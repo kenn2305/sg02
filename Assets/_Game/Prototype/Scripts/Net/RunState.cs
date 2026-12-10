@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 
 public class GodSwitches
@@ -40,10 +42,28 @@ public class RunState
     public int Imposter { get; private set; }
     public int Betrayer { get; private set; }
     public long LastMiss { get; private set; } = -1;
+    public string[] Cards { get; private set; } = Array.Empty<string>();
+    public string[] Offers { get; private set; } = Array.Empty<string>();
+    public int CardSlots { get; private set; } = CardCatalog.Slots;
+    public int GoldFloor { get; private set; }
+    public int Mary { get; private set; } = -1;     // the drum face Bloody Mary asks for, -1 without that card
     public bool DebugAllowed { get; private set; }
     public GodSwitches God { get; } = new GodSwitches();
 
     public bool TokenBarFull => Tokens >= TokenCap;
+    public bool CanPay(int price) => price <= 0 || Gold - price >= GoldFloor;
+
+    private static string[] Names(JToken token) => token is JArray list ? list.ToObject<string[]>() : Array.Empty<string>();
+
+    // shown at once while the server's answer is on its way
+    public void MoveCard(int from, int to)
+    {
+        var list = new List<string>(Cards);
+        string card = list[from];
+        list.RemoveAt(from);
+        list.Insert(to, card);
+        Cards = list.ToArray();
+    }
 
     public void Apply(JObject o)
     {
@@ -66,6 +86,12 @@ public class RunState
         if (o["kinds"] != null) Kinds = o["kinds"] as JObject;
         if (o["debug"] != null) DebugAllowed = (bool)o["debug"];
         if (o["god"] is JObject god) God.Apply(god);
+        // an empty Lua table arrives as {} instead of []
+        if (o["cards"] != null) Cards = Names(o["cards"]);
+        if (o["offers"] != null) Offers = Names(o["offers"]);
+        if (o["card_slots"] != null) CardSlots = (int)o["card_slots"];
+        if (o["gold_floor"] != null) GoldFloor = (int)o["gold_floor"];
+        if (o["mary"] != null) Mary = (int)o["mary"];
         LastMiss = o["last_miss"] != null && o["last_miss"].Type != JTokenType.Null ? (long)o["last_miss"] : -1;
     }
 }

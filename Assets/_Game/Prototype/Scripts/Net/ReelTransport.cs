@@ -62,7 +62,7 @@ public class OfflineTransport : IReelTransport
             [start] = _ => server.Start(),
             [stop] = p => server.Stop((long)p["reel"]),
             [setLevel] = p => server.SetLevel((long)p["level"]),
-            [action] = p => server.Action((long)p["reel"], (string)p["action"]),
+            [action] = p => server.Action((long)p["reel"], (string)p["action"], (int?)p["card"] ?? -1, (int?)p["to"] ?? -1),
             [debug] = p => server.Debug(p),
         };
     }

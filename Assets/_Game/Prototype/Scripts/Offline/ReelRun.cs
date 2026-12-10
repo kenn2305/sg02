@@ -9,6 +9,9 @@ public class ReelRun
     private readonly Dictionary<long, string> kinds = new Dictionary<long, string>();
     private int bagLeft, bagHits;
 
+    public List<string> Cards { get; } = new List<string>();
+    public List<string> Offers { get; } = new List<string>();      // "" = already bought
+
     public long Level { get; private set; } = 1;
     public long ReelCount { get; private set; } = 2;
     public int Target { get; private set; } = Random.Range(0, 8);
@@ -48,6 +51,7 @@ public class ReelRun
         ReelCount = reelCount;
         Target = (Target + Random.Range(1, 8)) % 8;
         ShopRerolls = 0;
+        RollOffers();
         done.Clear();
         ClearMiss();
         StopBounce();
@@ -57,6 +61,7 @@ public class ReelRun
     {
         Hp = ReelRules.HpMax;
         Tokens = Gold = Poison = Rain = Haunted = Imposter = Betrayer = ShopRerolls = 0;
+        Cards.Clear();
         ClearSpecial();
     }
 
@@ -64,6 +69,46 @@ public class ReelRun
     public void SetTokens(int value) => Tokens = value;
     public void SetGold(int value) => Gold = value;
     public void BuyShopReroll() { ChangeGold(-ShopPrice, "shop_reroll"); ShopRerolls++; }
+
+    public void RollOffers()
+    {
+        Offers.Clear();
+        for (int i = 0; i < CardCatalog.ShopCards; i++)
+        {
+            var pool = Random.value < CardCatalog.RareShare ? CardCatalog.Rare : CardCatalog.Common;
+            Offers.Add(pool[Random.Range(0, pool.Length)]);
+        }
+    }
+
+    // Each card action returns why it was refused, or null
+    public string BuyCard(int offer)
+    {
+        if (offer < 0 || offer >= Offers.Count || Offers[offer] == "") return "No card there";
+        if (Cards.Count >= CardCatalog.Slots) return "No free card slot";
+        int price = CardCatalog.Price(Offers[offer]);
+        if (Gold - price < CardCatalog.RerollGoldFloor) return "Not enough gold";
+        ChangeGold(-price, "card_buy");
+        Cards.Add(Offers[offer]);
+        Offers[offer] = "";
+        return null;
+    }
+
+    public string SellCard(int card)
+    {
+        if (card < 0 || card >= Cards.Count) return "No card there";
+        ChangeGold(CardCatalog.SellValue(Cards[card]), "card_sell");
+        Cards.RemoveAt(card);
+        return null;
+    }
+
+    public string MoveCard(int from, int to)
+    {
+        if (from < 0 || from >= Cards.Count || to < 0 || to >= Cards.Count) return "No card there";
+        string card = Cards[from];
+        Cards.RemoveAt(from);
+        Cards.Insert(to, card);
+        return null;
+    }
 
     public void CursePoison(int turns) => Poison = turns;
     public void CurseHaunted(int turns) => Haunted = turns;

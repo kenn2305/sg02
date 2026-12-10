@@ -115,6 +115,8 @@ public class ReelCarousel : MonoBehaviour
     private GodModePanel god;
     private CheatCode cheat;
     private ReelInput input;
+    private CardRack rack;
+    private BoxCounts counts;
     private float diedAt = -100f;
 
     private bool PadOpen => pad != null && pad.IsOpen;
@@ -129,6 +131,9 @@ public class ReelCarousel : MonoBehaviour
         cam.backgroundColor = background;
         BuildScene();
         BuildGame();
+        rack = new CardRack(cam, client);
+        counts = new BoxCounts(cam);
+        stage.CardFired = rack.Pulse;
         Listen();
     }
 
@@ -270,6 +275,7 @@ public class ReelCarousel : MonoBehaviour
         foreach (var sign in signs)
         {
             if (sign == null) continue;
+            sign.gameObject.SetActive(!transition.ShopOpen);      // they would stick out under the shop board
             sign.SetFlipped(boxes.Count > 0 && playContext.ViewedReel.Mode == ReelMode.Wrong);   // the STOP sign turns into REROLL on a missed box
             sign.SetUsable(actions.CanUse(sign.Kind));
             sign.SetHovered(sign == under);
@@ -298,6 +304,10 @@ public class ReelCarousel : MonoBehaviour
                 hud.Show(stats.Hp, stats.HpMax, stats.Tokens, stats.TokenCap, stats.Gold, skip.Available);
         }
 
+        rack.Show(client.State, !Blocked && boxes.Count > 0);
+        bool counted = !Blocked && boxes.Count > 0 && CheatsAllowed;
+        counts.Show(counted ? BoxCounter.Count(boxes.Count, boxes.Kinds, boxes.Solved) : null, Lit);
+
         if (loading.Active)
         {
             view.Hide();
@@ -324,7 +334,6 @@ public class ReelCarousel : MonoBehaviour
         toasts.Draw(Lit);
         if (PadOpen) return;
         text.DrawCurses(stats);
-        if (!transition.Running && boxes.Count > 0 && CheatsAllowed) text.DrawCounts(BoxCounter.Count(boxes.Count, boxes.Kinds, boxes.Solved));
         if (client.Offline) text.DrawOffline();
     }
 }

@@ -80,7 +80,7 @@ public class LocalReelServer
         return o;
     }
 
-    public JObject Action(long reel, string action)
+    public JObject Action(long reel, string action, int card = -1, int to = -1)
     {
         Begin();
         switch (action)
@@ -88,6 +88,9 @@ public class LocalReelServer
             case "special_roll": return RollSpecial(reel);
             case "special_skip": return SkipSpecial(reel);
             case "shop_reroll": return ShopReroll();
+            case "card_buy": return Card(action, Run.BuyCard(card));
+            case "card_sell": return Card(action, Run.SellCard(card));
+            case "card_move": return Card(action, Run.MoveCard(card, to));
         }
         if (reel != Run.NextReel() || reel >= Run.ReelCount) return Error("Invalid reel");
         switch (action)
@@ -181,8 +184,11 @@ public class LocalReelServer
     {
         if (Run.Gold - Run.ShopPrice < ReelRules.GoldFloor) return Error("Not enough gold");
         Run.BuyShopReroll();
+        Run.RollOffers();
         return Acted("shop_reroll", false, false, null);
     }
+
+    private JObject Card(string action, string refused) => refused != null ? Error(refused) : Acted(action, false, false, null);
 
     private JObject Reroll(long reel)
     {
@@ -280,6 +286,9 @@ public class LocalReelServer
         var done = new JObject();
         foreach (long reel in Run.Done) done[reel.ToString()] = true;
         o["done"] = done;
+        o["cards"] = new JArray(Run.Cards);
+        o["offers"] = new JArray(Run.Offers);
+        o["card_slots"] = CardCatalog.Slots;
         var kinds = new JObject();
         foreach (var pair in Run.Kinds) kinds[pair.Key.ToString()] = pair.Value;
         if (Run.SpecialReel >= 0) kinds[Run.SpecialReel.ToString()] = Run.SpecialSuper ? "super" : "special";

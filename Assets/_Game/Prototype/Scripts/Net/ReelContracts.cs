@@ -20,6 +20,9 @@ public interface ILevelRequests : IRunInfo
     bool Ready { get; }
     bool ContinueToNextLevel();
     bool ShopReroll();
+    bool BuyCard(int offer);
+    bool SellCard(int card);
+    bool MoveCard(int from, int to);
 }
 
 public interface IReelDebug : IRunInfo

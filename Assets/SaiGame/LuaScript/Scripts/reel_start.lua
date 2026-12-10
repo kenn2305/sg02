@@ -17,7 +17,7 @@ local function create_run()
     state = { level = 1, reel_count = 2, seed = now % 1000003, rng = 0 }
     reel_config.prepare(state, cfg, now)
     state.target = reel_config.new_target(state)
-    state.events = nil
+    state.events, state.fired = nil, nil
 
     local err
     session_id, err = game.battle_session_create(state)
@@ -27,7 +27,7 @@ end
 local function resume_run()
     reel_config.prepare(state, cfg, now)
     if state.target == nil then state.target = reel_config.new_target(state) end
-    state.events = nil
+    state.events, state.fired = nil, nil
 end
 
 if not state then
@@ -36,6 +36,7 @@ if not state then
 else
     resume_run()
 end
+state.shopping = false      -- the client starts a level once its shop board is gone: no more trading
 
 salt_seed()
 output.error = game.battle_session_update(session_id, state)

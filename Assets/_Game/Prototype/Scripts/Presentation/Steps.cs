@@ -37,6 +37,29 @@ public abstract class Step : IStep
     }
 }
 
+// A held card has its turn: it hops, calls out its name and its numbers pop up with it
+public class CardStep : Step
+{
+    private const float Turn = 0.5f;
+
+    private readonly string card;
+    private readonly IReadOnlyList<JToken> changes;
+
+    public CardStep(Stage stage, string card, IReadOnlyList<JToken> changes) : base(stage)
+    {
+        this.card = card;
+        this.changes = changes;
+    }
+
+    public override IEnumerator Play()
+    {
+        stage.CardFired?.Invoke(card);
+        stage.Toasts.Say(card, TextStyle.Title, CardCatalog.Tint(card));
+        var timed = Timed(Turn, ChangeText.Split(changes, EffectLook.Instant));
+        while (timed.MoveNext()) yield return null;
+    }
+}
+
 public class ActStep : IStep
 {
     private readonly Action act;

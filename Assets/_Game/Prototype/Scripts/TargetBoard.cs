@@ -131,9 +131,11 @@ public class TargetBoard : MonoBehaviour
 
     public Action ShopReroll;
 
-    private ShopBoard MakeShop() => new ShopBoard(shopPrefab, cam, digits) { RerollRequested = () => ShopReroll?.Invoke() };
+    public ILevelRequests Cards;
 
-    public void ShopInfo(RunState state) => shop?.SetInfo(state);
+    private ShopBoard MakeShop() => new ShopBoard(shopPrefab, cam, digits) { Cards = Cards, RerollRequested = () => ShopReroll?.Invoke() };
+
+    public void ShopInfo(RunState state) => (shop ??= MakeShop()).SetInfo(state);
 
     public void ShopPoke(bool bought) => shop?.Poke(bought);
 

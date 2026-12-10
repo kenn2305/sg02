@@ -24,12 +24,13 @@ public class LevelTransition
         this.closePad = closePad;
         this.failed = failed;
         board.ShopReroll = BuyReroll;
+        board.Cards = client;
     }
 
     private void BuyReroll()
     {
         var s = client.State;
-        bool bought = !client.Waiting && s.Gold >= s.ShopPrice && client.ShopReroll();
+        bool bought = !client.Waiting && s.CanPay(s.ShopPrice) && client.ShopReroll();
         board.ShopPoke(bought);
     }
 

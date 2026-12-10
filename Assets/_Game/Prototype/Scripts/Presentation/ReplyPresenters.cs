@@ -41,7 +41,8 @@ public class StopPresenter : ReplyPresenter
         var effect = reply["effect"] as JObject;
         Queue.Add(new LandStep(Stage, box, (int)reply["symbol"], (bool)reply["correct"], Looks.Of((string)effect?["effect"]), effect, changes));
         // a solved box hands the view on to the next open one, unless the player was looking elsewhere or the level is over
-        if ((bool)reply["correct"] && (bool?)reply["level_clear"] != true && (bool?)reply["dead"] != true)
+        bool passed = (bool)reply["correct"] || reply["cards_fired"] is JArray fired && fired.Any(c => (string)c == "BANSHEE");
+        if (passed && (bool?)reply["level_clear"] != true && (bool?)reply["dead"] != true)
             Queue.Add(new ActStep(() =>
             {
                 if (Stage.Cursor.View == box) Stage.Cursor.MoveTo(Stage.Boxes.Frontier);
@@ -165,6 +166,8 @@ public class AftermathPresenter : ReplyPresenter
         var specials = arrivals.FindAll(a => !boxes.Contains(a));
 
         Queue.Add(new ChangeStep(Stage, changes.TakeRest()));
+        // the cards that acted take their turns from left to right, each hopping with its own numbers
+        if (reply["cards_fired"] is JArray cards) PlayCards(cards.Values<string>().ToList(), changes);
         if (risen.Count > 0) Queue.Add(new ReviveStep(Stage, risen));
         if (boxes.Count > 0) Queue.Add(new ArriveStep(Stage, boxes, true));
         if (specials.Count > 0) Queue.Add(new ArriveStep(Stage, specials, false));
@@ -172,5 +175,17 @@ public class AftermathPresenter : ReplyPresenter
         bool dead = (bool?)reply["dead"] == true;
         if (dead || (bool?)reply["level_clear"] == true) Queue.Add(new ActStep(() => leave(dead)));
         else Queue.Add(new SettleStep(Stage, changes.State));
+    }
+
+    private void PlayCards(List<string> fired, ReplyChanges changes)
+    {
+        var held = changes.State.Cards;
+        for (int i = 0; i < held.Length; i++)
+        {
+            if (!fired.Contains(held[i])) continue;
+            bool copy = held[i] == "KITSUNE";      // it does the work of the card on its right, before that card does
+            if (copy && i + 1 >= held.Length) continue;
+            Queue.Add(new CardStep(Stage, held[i], changes.TakeCard(copy ? held[i + 1] : held[i], copy)));
+        }
     }
 }

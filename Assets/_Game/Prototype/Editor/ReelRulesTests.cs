@@ -462,4 +462,63 @@ public class ReelRulesTests
         Assert.AreEqual(0, changes.Arrivals(null).Count);
         Assert.AreEqual(1, changes.TakeRest().Count);
     }
+
+    [Test]
+    public void CardsAreBoughtMovedAndSold()
+    {
+        var server = new LocalReelServer();
+        server.Debug(new JObject { ["gold"] = 100 });
+        var shop = server.SetLevel(2);
+        Assert.AreEqual(CardCatalog.ShopCards, ((JArray)shop["offers"]).Count);
+
+        for (int i = 0; i < CardCatalog.Slots; i++)
+        {
+            if (server.Run.Offers[i % 3] == "") server.Action(0, "shop_reroll");
+            Assert.IsNull(server.Action(0, "card_buy", i % 3)["error"]);
+        }
+        server.Action(0, "shop_reroll");
+        Assert.IsNotNull(server.Action(0, "card_buy", 0)["error"], "a sixth card has no slot");
+
+        string first = server.Run.Cards[0];
+        Assert.IsNull(server.Action(0, "card_move", 0, 4)["error"]);
+        Assert.AreEqual(first, server.Run.Cards[4]);
+
+        int gold = server.Run.Gold;
+        Assert.IsNull(server.Action(0, "card_sell", 4)["error"]);
+        Assert.AreEqual(gold + CardCatalog.SellValue(first), server.Run.Gold);
+        Assert.AreEqual(CardCatalog.Slots - 1, server.Run.Cards.Count);
+
+        server.Run.Restart();
+        Assert.AreEqual(0, server.Run.Cards.Count, "death loses every card");
+    }
+
+    [Test]
+    public void ACardCannotBeBoughtWithoutGold()
+    {
+        var server = new LocalReelServer();
+        server.SetLevel(2);
+        Assert.IsNotNull(server.Action(0, "card_buy", 0)["error"]);
+        Assert.AreEqual(0, server.Run.Cards.Count);
+    }
+
+    [Test]
+    public void ACardTextWrapsBetweenWords()
+    {
+        var lines = CardCatalog.Wrap("Once per level: come back from death with 20 HP.", 24);
+        Assert.IsTrue(lines.All(l => l.Length <= 24));
+        Assert.AreEqual("Once per level: come back from death with 20 HP.", string.Join(" ", lines));
+        Assert.AreEqual("card_kuchisake_onna", CardCatalog.Code("KUCHISAKE-ONNA"));
+    }
+
+    [Test]
+    public void ACardKeepsItsOwnNumbersAndTheCopyTakesTheFirst()
+    {
+        var state = new RunState();
+        state.Apply(new JObject { ["cards"] = new JArray("KITSUNE", "TOOTH FAIRY") });
+        var gold = new JObject { ["type"] = "gold", ["amount"] = 2, ["source"] = "TOOTH FAIRY" };
+        var changes = new ReplyChanges(new JArray(gold, gold.DeepClone()), state);
+        Assert.AreEqual(0, changes.TakeImpact().Count);
+        Assert.AreEqual(1, changes.TakeCard("TOOTH FAIRY", true).Count);
+        Assert.AreEqual(1, changes.TakeCard("TOOTH FAIRY", false).Count);
+    }
 }

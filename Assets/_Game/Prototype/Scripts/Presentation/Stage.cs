@@ -30,6 +30,7 @@ public class Stage
     public Toasts Toasts { get; }
     public DisplayStats Stats { get; }
     public int SideCount { get; }
+    public Action<string> CardFired { get; set; }     // makes the held card of that name hop
 
     public void Pop(ChangePop pop)
     {

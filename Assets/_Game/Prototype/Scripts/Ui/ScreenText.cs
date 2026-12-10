@@ -74,16 +74,6 @@ public class ScreenText
         return y + 30f * ScreenUnit.Value;
     }
 
-    public void DrawCounts(string[] lines)
-    {
-        float y = Screen.height * 0.27f;
-        foreach (var line in lines)
-        {
-            ToyFont.Draw(line, new Vector2(Screen.width * 0.9f, y), 22f * ScreenUnit.Value, Dimmed(new Color(0.9f, 0.85f, 0.7f)));
-            y += 28f * ScreenUnit.Value;
-        }
-    }
-
     public void DrawOffline() =>
         ToyFont.Draw("OFFLINE", new Vector2(56f * ScreenUnit.Value, Screen.height - 20f * ScreenUnit.Value), 22f * ScreenUnit.Value, Dimmed(new Color(0.75f, 0.7f, 0.6f)));
 }

@@ -34,6 +34,7 @@ function settings()
 
         gold_code     = "gold_coin",
         gold_floor    = 0,
+        test_offer    = "KITSUNE",   -- for testing: this card is always on sale until held; "" to stop
         gold_roll     = 20,
         gold_pack     = 15,
         gold_skip     = 10,
@@ -147,8 +148,9 @@ function change_gold(state, amount, source)
     record(state, "gold", amount, source)
 end
 
+-- a share of a debt is taken too: gold below zero only ever goes further down
 function lose_gold_share(state, share, source)
-    local lost = state.gold > 0 and math.floor(state.gold * share) or 0
+    local lost = math.floor(math.abs(state.gold) * share)
     change_gold(state, -lost, source)
     return lost
 end
@@ -191,6 +193,10 @@ function prepare(state, cfg, now)
     state.seed = state.seed or (now % 1000003)
     state.rng  = state.rng or 0
     state.done = state.done or {}
+    state.cards = state.cards or {}
+    state.offers = state.offers or {}
+    state.used = state.used or {}
+    state.fired = {}
     if type(state.correct) ~= "number" then state.correct = 0 end
     if type(state.hp) ~= "number" then state.hp = cfg.hp_max end
     if type(state.tokens) ~= "number" then state.tokens = 0 end
@@ -243,6 +249,9 @@ end
 
 function go_to_level(state, level, cfg)
     state.shop_rerolls = 0
+    state.used = {}          -- once-per-level cards are ready again
+    state.shopping = true    -- the shop is open until the first box of the level is played
+    roll_offers(state)
     state.level      = level
     state.reel_count = reels_for(level)
     state.target     = new_target(state)
@@ -254,9 +263,144 @@ end
 
 -- Shop reroll price: 2,2,3,3,4,4,5,5,6,6 then +1 every 4 rerolls; back to 2 on every new level (card-system.md)
 function shop_price(state)
+    if state.used and (tonumber(state.used["BABAU"]) or 0) < times(state, "BABAU") then return 0 end
     local n = state.shop_rerolls or 0
     if n < 10 then return 2 + math.floor(n / 2) end
     return 6 + math.floor((n - 8) / 4)
+end
+
+-- Skill cards (card-system.md); the same lists, prices and limits as CardCatalog.cs. Positions are 1-based here.
+-- a library script may only hold functions, so the card constants are functions too
+function card_rules() return { slots = 5, offers = 3, rare_share = 0.2 } end
+function common_cards() return { "SANDMAN", "TOOTH FAIRY", "BLOODY MARY", "KUCHISAKE-ONNA", "BABAU", "BABA YAGA", "PIED PIPER", "GREMLIN", "BANSHEE" } end
+function rare_cards() return { "ZASHIKI-WARASHI", "DOPPELGANGER", "CHANGELING", "HYAKUME", "BUGBEAR", "HITORI KAKURENBO", "BLOODY BONES", "KOSCHEI", "KITSUNE" } end
+function legendary_cards() return { "HANAKO-SAN", "JOROGUMO", "KRAMPUS", "RUMPELSTILTSKIN" } end
+
+function among(list, name)
+    for _, v in ipairs(list) do
+        if v == name then return true end
+    end
+    return false
+end
+
+-- drum faces: monster, bear, rabbit, sun, spider, ghost, heart, smiley
+
+function has(state, name)
+    return among(state.cards or {}, name)
+end
+
+function fire(state, name)
+    if state.fired then state.fired[#state.fired + 1] = name end
+end
+
+-- how often a card works: Kitsune does the work of the card on its right a second time
+function times(state, name)
+    for i, held in ipairs(state.cards or {}) do
+        if held == name then return state.cards[i - 1] == "KITSUNE" and 2 or 1 end
+    end
+    return 0
+end
+
+-- runs a card's work as often as it counts
+function act(state, name, work)
+    local n = times(state, name)
+    for _ = 1, n do work() end
+    if n > 0 then fire(state, name) end
+    if n > 1 then fire(state, "KITSUNE") end
+end
+
+-- once per level (twice when copied); true when the card is held and was still ready
+function spend(state, name)
+    local used = tonumber(state.used[name]) or 0
+    if used >= times(state, name) then return false end
+    state.used[name] = used + 1
+    fire(state, name)
+    if used > 0 then fire(state, "KITSUNE") end
+    return true
+end
+
+function gold_floor(state, cfg)
+    local n = times(state, "PIED PIPER")
+    return n > 0 and -30 * n or cfg.gold_floor
+end
+
+function can_pay(state, cfg, price)
+    return price <= 0 or state.gold - price >= gold_floor(state, cfg)
+end
+
+-- a card is never offered twice, nor while it is held
+function roll_offers(state)
+    local taken = {}
+    for _, name in ipairs(state.cards or {}) do taken[name] = true end
+    state.offers = {}
+    local forced = settings().test_offer
+    if forced ~= "" and not taken[forced] then
+        state.offers[1], taken[forced] = forced, true
+    end
+    for i = #state.offers + 1, card_rules().offers do
+        local pool = {}
+        for _, name in ipairs(chance(state) < card_rules().rare_share and rare_cards() or common_cards()) do
+            if not taken[name] then pool[#pool + 1] = name end
+        end
+        if #pool > 0 then
+            state.offers[i] = pool[rand(state, 1, #pool)]
+            taken[state.offers[i]] = true
+        else
+            state.offers[i] = ""
+        end
+    end
+end
+
+-- what the held cards do when an ordinary box has been rolled
+function card_rolled(state, cfg, symbol, correct)
+    if not correct then
+        if state.hp > 0 then act(state, "SANDMAN", function() heal(state, cfg, 2, "SANDMAN") end) end
+        act(state, "TOOTH FAIRY", function() change_gold(state, 2, "TOOTH FAIRY") end)
+    end
+    if has(state, "BLOODY MARY") then
+        if symbol == state.mary then
+            act(state, "BLOODY MARY", function() change_gold(state, 10, "BLOODY MARY") end)
+        end
+        state.mary = rand(state, 0, 7)
+    end
+    if correct and state.target == 6 then
+        act(state, "KUCHISAKE-ONNA", function()
+            local pool = {}
+            for i = 0, state.reel_count - 1 do
+                if not state.done[key(i)] and state.kinds[key(i)] == "debuff" then pool[#pool + 1] = i end
+            end
+            if #pool > 0 then state.kinds[key(take(state, pool))] = nil
+            else change_gold(state, 15, "KUCHISAKE-ONNA") end
+        end)
+    end
+end
+
+-- each card action returns why it was refused, or nil
+function buy_card(state, cfg, offer)
+    if not state.shopping then return "The shop is closed" end
+    local name = state.offers[offer]
+    if not name or name == "" then return "No card there" end
+    if #state.cards >= card_rules().slots then return "No free card slot" end
+    local price = among(rare_cards(), name) and 7 or 3
+    if not can_pay(state, cfg, price) then return "Not enough gold" end
+    change_gold(state, -price, "card_buy")
+    table.insert(state.cards, name)
+    state.offers[offer] = ""
+    if name == "BLOODY MARY" then state.mary = rand(state, 0, 7) end
+end
+
+function sell_card(state, card)
+    if not state.shopping then return "The shop is closed" end
+    local name = state.cards[card]
+    if not name then return "No card there" end
+    change_gold(state, among(legendary_cards(), name) and 20 or among(rare_cards(), name) and 5 or 1, "card_sell")
+    table.remove(state.cards, card)
+    state.used[name] = nil      -- bought again, it is fresh
+end
+
+function move_card(state, from, to)
+    if not state.cards[from] or not state.cards[to] then return "No card there" end
+    table.insert(state.cards, to, table.remove(state.cards, from))
 end
 
 function finish_level(state, cfg)
@@ -266,14 +410,27 @@ function finish_level(state, cfg)
     return true
 end
 
-function die_if_empty(state, cfg)
+-- reel is the box that was being played: Banshee takes the player past it
+function die_if_empty(state, cfg, reel)
     if state.hp > 0 then return false end
     state.hp = 0
     if state.tokens >= cfg.token_cap then return false end
+    if reel and spend(state, "BANSHEE") then
+        change_hp(state, math.ceil(cfg.hp_max * 0.2), "BANSHEE")
+        mark_done(state, reel)
+        return false
+    end
+    if spend(state, "BABA YAGA") then
+        change_hp(state, 20, "BABA YAGA")
+        return false
+    end
     state.hp, state.tokens, state.gold, state.shop_rerolls = cfg.hp_max, 0, 0, 0
     state.poison, state.rain, state.haunted, state.imposter, state.betrayer = 0, 0, 0, 0, 0
     state.special = nil
+    state.cards = {}
+    state.mary = nil
     go_to_level(state, 1, cfg)
+    state.shopping = false
     return true
 end
 
@@ -638,13 +795,14 @@ function sync_item(code, change, out, field)
 end
 
 function save(sid, state, cfg, tokens_before, gold_before, out)
-    local events = state.events
-    state.events = nil
+    local events, fired = state.events, state.fired
+    state.events, state.fired = nil, nil
     local err = game.battle_session_update(sid, state)
     if err then out.error = "Cannot save session: " .. tostring(err); return false end
     sync_item(cfg.token_code, state.tokens - tokens_before, out, "inventory_error")
     sync_item(cfg.gold_code, math.max(0, state.gold) - math.max(0, gold_before), out, "gold_inventory_error")
     if events and #events > 0 then out.events = events end
+    if fired and #fired > 0 then out.cards_fired = fired end
     return true
 end
 
@@ -667,6 +825,11 @@ function describe(state, cfg, out)
     out.betrayer    = state.betrayer
     out.last_miss   = state.last_miss
     out.done        = state.done
+    out.cards       = state.cards
+    out.offers      = state.offers
+    out.card_slots  = card_rules().slots
+    out.gold_floor  = gold_floor(state, cfg)
+    out.mary        = has(state, "BLOODY MARY") and state.mary or -1
     out.kinds       = {}
     for k, v in pairs(state.kinds or {}) do out.kinds[k] = v end
     if state.special then out.kinds[key(state.special.reel)] = state.special.super and "super" or "special" end

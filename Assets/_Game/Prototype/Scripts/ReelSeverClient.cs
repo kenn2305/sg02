@@ -91,6 +91,19 @@ public class ReelServerClient : MonoBehaviour, IReelRequests, ILevelRequests, IR
 
     public bool ShopReroll() => Request(actionScript, new JObject { ["reel"] = 0, ["action"] = "shop_reroll" }, _ => { });
 
+    public bool BuyCard(int offer) => CardRequest("card_buy", offer, 0);
+    public bool SellCard(int card) => CardRequest("card_sell", card, 0);
+
+    public bool MoveCard(int from, int to)
+    {
+        if (!CardRequest("card_move", from, to)) return false;
+        State.MoveCard(from, to);
+        return true;
+    }
+
+    private bool CardRequest(string action, int card, int to) =>
+        Request(actionScript, new JObject { ["reel"] = 0, ["action"] = action, ["card"] = card, ["to"] = to }, _ => { });
+
     public bool Reroll(long reel) => SendAction(reel, "reroll");
     public bool SkipWithTokens(long reel) => SendAction(reel, "skip");
     public bool RollSpecial(long reel) => SendAction(reel, "special_roll");

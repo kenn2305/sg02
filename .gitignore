@@ -70,3 +70,6 @@ Thumbs.db
 # server-only number for the reel random seed (this repo is public)
 reel_secret.lua
 reel_secret.lua.meta
+
+# Blender scratch files and autosaves, local only
+/blenderTemp/

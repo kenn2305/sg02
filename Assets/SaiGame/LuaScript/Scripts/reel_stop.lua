@@ -27,6 +27,7 @@ if output.error then return end
 local kind = state.kinds[reel_config.key(reel)]
 local tokens_before, gold_before = state.tokens, state.gold
 local bounced = state.bounce_reel == reel
+state.shopping = false
 local symbol, correct, effect
 
 if kind == "debuff" or kind == "boss" then
@@ -52,6 +53,8 @@ else
     if reel_config.chance(state) < cfg.token_on_miss then reel_config.add_tokens(state, cfg, 1, "miss") end
 end
 
+if not effect then reel_config.card_rolled(state, cfg, symbol, correct) end
+
 local cleansed = (bounced and not effect) and reel_config.cleanse(state, cfg.cleanse_bounce) or 0
 local caught = effect and effect.effect
 local lurking = state.imposter > 0 and caught ~= "imposter"
@@ -65,7 +68,7 @@ end
 
 reel_config.apply_god(state, cfg)
 
-local dead = reel_config.die_if_empty(state, cfg)
+local dead = reel_config.die_if_empty(state, cfg, reel)
 local clear = not dead and reel_config.finish_level(state, cfg)
 if not dead and not clear then
     if correct then reel_config.spawn(state, cfg, lurking) end
